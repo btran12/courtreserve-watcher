@@ -9,6 +9,8 @@ const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const CONFIG = {
   orgId: '17397',
   days: [1, 2, 3, 4, 5],
+  // Evening starts at 7:00 PM. Events that begin earlier but are still running at
+  // 7:00 PM (e.g. 6–8 PM) are tracked too; see buildSlots().
   startAtOrAfterMinutes: 19 * 60,
   weeksAhead: 3,
   courtDaysAhead: 7, // only the next week of court availability is needed
@@ -67,8 +69,14 @@ function buildSlots(events, now) {
     const end = parseMsDate(ev.End);
     if (!start || ev.IsLeague || ev.TournamentId) continue;
     if (end && end < now) continue;
-    const p = zonedParts(start, ev.TimeZone || 'America/New_York');
-    if (!CONFIG.days.includes(p.dow) || p.minutes < CONFIG.startAtOrAfterMinutes) continue;
+    const p = zonedParts(start, ev.TimeZone || CONFIG.timeZone);
+    // Track the evening: either the event starts at/after 7:00 PM, or it is still
+    // running at 7:00 PM (e.g. a 6–8 PM event). Comparing real instants rather than
+    // wall-clock minutes also handles events that run past midnight.
+    const eveningStart = new Date(start.getTime() + (CONFIG.startAtOrAfterMinutes - p.minutes) * 60000);
+    const startsInEvening = start >= eveningStart;
+    const runsThroughEvening = !!end && end > eveningStart;
+    if (!CONFIG.days.includes(p.dow) || !(startsInEvening || runsThroughEvening)) continue;
     const key = `${p.dateStr} ${p.timeStr}`;
     if (!slots.has(key)) slots.set(key, { key, date: p.dateStr, time: p.timeStr, events: [] });
     slots.get(key).events.push({
