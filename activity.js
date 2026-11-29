@@ -10,6 +10,7 @@
   const DATA_URL = 'https://d22bq7zsasshul.cloudfront.net/courtreserve-watcher/state.json';
   const src = new URLSearchParams(location.search).get('src') || DATA_URL;
   const LOG_LIMIT = 200;
+  const DATA_KEY = 'crw_data_cache'; // same key app.js writes, so either page can seed the other
 
   const ICON = {
     joined: 'add_circle',
@@ -65,6 +66,7 @@
   let data = null;
   let loading = true;
   let error = '';
+  let cached = false;
 
   function renderLog(d) {
     const log = (d.log || []).filter((l) => l.type !== 'tracking').slice(0, LOG_LIMIT);
@@ -103,6 +105,7 @@
   }
 
   function render() {
+    updateStatus();
     if (!el.content) return;
     if (loading && !data) {
       el.content.innerHTML = `<div class="checkin-loading">
@@ -115,28 +118,68 @@
       el.content.innerHTML = `<div class="err">Failed to load activity: ${esc(error)}. Use the refresh button to try again.</div>`;
       return;
     }
-    el.content.innerHTML = renderLog(data);
+    el.content.innerHTML = (cached
+      ? '<p class="checkin-note checkin-offline"><span class="material-symbols-outlined">cloud_off</span> Offline — showing your last saved activity.</p>'
+      : '') + renderLog(data);
+  }
+
+  // Keep the last good payload so the feed still renders with no connection.
+  let lastCachedUpdated = null;
+  function saveDataCache(d) {
+    const updated = d && (d.updated || d.lastRun || d.uploadedAt);
+    if (updated && updated === lastCachedUpdated) return; // unchanged since the last write
+    try {
+      localStorage.setItem(DATA_KEY, JSON.stringify({ ts: Date.now(), data: d }));
+      lastCachedUpdated = updated;
+    } catch { /* private mode */ }
+  }
+  function readDataCache() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(DATA_KEY) || 'null');
+      return parsed && parsed.data ? parsed : null;
+    } catch { return null; }
   }
 
   function updateStatus() {
     if (!el.status) return;
     const ts = data && (data.updated || data.lastRun || data.uploadedAt);
+    const time = ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    if (cached) {
+      el.status.innerHTML = `<span class="material-symbols-outlined" style="font-size:12px">cloud_off</span> Offline — cached${time ? ` from ${time}` : ''}`;
+      return;
+    }
     el.status.innerHTML = ts
-      ? `<span class="material-symbols-outlined" style="font-size:12px">check_circle</span> Updated ${new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      ? `<span class="material-symbols-outlined" style="font-size:12px">check_circle</span> Updated ${time}`
       : '';
   }
 
   async function load() {
     el.refresh?.classList.add('spinning');
     loading = true;
+    if (!data) error = '';
     try {
       const r = await fetch(`${src}${src.includes('?') ? '&' : '?'}t=${Date.now()}`, { cache: 'no-store' });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       data = await r.json();
       error = '';
+      cached = false;
+      saveDataCache(data);
       updateStatus();
     } catch (e) {
-      error = (e && e.message) || 'request failed';
+      // Keep whatever is already on screen; if this is the first paint, fall back
+      // to the last successful snapshot so the feed still works offline.
+      if (data) {
+        cached = true;
+      } else {
+        const saved = readDataCache();
+        if (saved) {
+          data = saved.data;
+          cached = true;
+          error = '';
+        } else {
+          error = (e && e.message) || 'request failed';
+        }
+      }
     } finally {
       loading = false;
       el.refresh?.classList.remove('spinning');

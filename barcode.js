@@ -74,6 +74,7 @@
   const src = new URLSearchParams(location.search).get('src') || DATA_URL;
   const NAME_KEY = 'crw_user_name';
   const ID_KEY = 'crw_member_id'; // last member id seen for this name, so the barcode survives quiet weeks
+  const DATA_KEY = 'crw_data_cache'; // same key app.js writes, so either page can seed the other
   const esc = escapeAttr;
 
   const el = {
@@ -88,6 +89,7 @@
     data: null,
     error: '',
     loading: true,
+    cached: false,
     editing: false,
   };
 
@@ -107,6 +109,23 @@
   function saveCachedId(name, id) {
     if (!name || !id) return;
     try { localStorage.setItem(ID_KEY, JSON.stringify({ name, id: String(id) })); } catch { /* private mode */ }
+  }
+
+  // The full last-good state.json, so the barcode still renders with no connection.
+  let lastCachedUpdated = null;
+  function saveDataCache(d) {
+    const updated = d && (d.updated || d.lastRun || d.uploadedAt);
+    if (updated && updated === lastCachedUpdated) return; // unchanged since the last write
+    try {
+      localStorage.setItem(DATA_KEY, JSON.stringify({ ts: Date.now(), data: d }));
+      lastCachedUpdated = updated;
+    } catch { /* private mode */ }
+  }
+  function readDataCache() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(DATA_KEY) || 'null');
+      return parsed && parsed.data ? parsed : null;
+    } catch { return null; }
   }
 
   function slotDate(key) {
@@ -201,6 +220,7 @@
   }
 
   function render() {
+    updateStatus();
     if (!el.card) return;
 
     if (state.loading && !state.data) {
@@ -212,12 +232,18 @@
       el.card.querySelector('#checkinNameInput')?.focus({ preventScroll: true });
       return;
     }
-    if (state.error && !state.data) {
+    // No data at all? The saved member id is still enough to show the barcode.
+    if (state.error && !state.data && !readCachedId()) {
       el.card.innerHTML = `<div class="person-empty">
         <span class="material-symbols-outlined">cloud_off</span>
         <p>Could not load your details — ${esc(state.error)}. Use the refresh button to try again.</p>
       </div>`;
       return;
+    }
+    // Showing a saved barcode without live data means we're offline.
+    if (!state.data && readCachedId()) {
+      state.cached = true;
+      updateStatus();
     }
 
     const sessions = findSessions(state.data, state.user);
@@ -229,7 +255,7 @@
       : sessions.some((s) => s.person.status === 'wait') ? 'wait' : '';
     const upcoming = sessions.length
       ? `${sessions.length} upcoming session${sessions.length === 1 ? '' : 's'}`
-      : 'No upcoming sessions';
+      : (state.cached ? 'Saved details' : 'No upcoming sessions');
 
     el.card.innerHTML = `
       <div class="person-head">
@@ -240,6 +266,7 @@
           <div class="checkin-meta">${esc(upcoming)}</div>
         </div>
       </div>
+      ${state.cached ? '<p class="checkin-note checkin-offline"><span class="material-symbols-outlined">cloud_off</span> Offline — showing your last saved details.</p>' : ''}
       ${id ? `<div class="person-field">
         <span class="person-field-label">Organization Member ID</span>
         <div class="person-id-row">
@@ -249,9 +276,9 @@
           </button>
         </div>
       </div>${barcodeBlock(id)}` : emptyBarcodeHtml()}
-      ${sessions.length ? sessionsHtml(sessions) : `<p class="checkin-note">
+      ${sessions.length ? sessionsHtml(sessions) : (state.cached ? '' : `<p class="checkin-note">
         Nothing on the schedule matches “${esc(state.user)}”. Check that the name is exactly as it
-        appears on CourtReserve, or refresh after the next scan.</p>`}
+        appears on CourtReserve, or refresh after the next scan.</p>`)}
       <div class="checkin-actions">
         <button type="button" class="checkin-btn" id="changeName">
           <span class="material-symbols-outlined">person</span>Change name
@@ -321,9 +348,14 @@
 
   function updateStatus() {
     if (!el.status) return;
-    const ts = state.data && (state.data.updated || state.data.lastRun);
+    const ts = state.data && (state.data.updated || state.data.lastRun || state.data.uploadedAt);
+    const time = ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    if (state.cached) {
+      el.status.innerHTML = `<span class="material-symbols-outlined" style="font-size:12px">cloud_off</span> Offline — cached${time ? ` from ${time}` : ''}`;
+      return;
+    }
     el.status.innerHTML = ts
-      ? `<span class="material-symbols-outlined" style="font-size:12px">check_circle</span> Updated ${new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      ? `<span class="material-symbols-outlined" style="font-size:12px">check_circle</span> Updated ${time}`
       : '';
   }
 
@@ -332,26 +364,36 @@
 
   async function load() {
     if (!src) return;
-    loadAttempts += 1;
-    if (loadAttempts > MAX_LOAD_ATTEMPTS) {
-      // Give up after max attempts — show error so the user can press Refresh.
-      state.error = 'Failed to load data after several attempts. Press refresh to try again.';
-      state.loading = false;
-      el.refresh?.classList.remove('spinning');
-      render();
-      return;
-    }
     el.refresh?.classList.add('spinning');
     state.loading = true;
-    state.error = '';
+    if (!state.data) state.error = '';
     try {
       const r = await fetch(`${src}${src.includes('?') ? '&' : '?'}t=${Date.now()}`, { cache: 'no-store' });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       state.data = await r.json();
-      // Success — reset attempt counter so a later manual refresh starts fresh.
+      state.cached = false;
+      state.error = '';
+      // Success — cache it and reset the retry budget so a later refresh starts fresh.
       loadAttempts = 0;
+      saveDataCache(state.data);
     } catch (e) {
-      state.error = (e && e.message) || 'request failed';
+      // Keep whatever is already on screen; if this is the first paint, fall back
+      // to the last successful snapshot so the barcode still works offline.
+      if (state.data) {
+        state.cached = true;
+      } else {
+        const cached = readDataCache();
+        if (cached) {
+          state.data = cached.data;
+          state.cached = true;
+          state.error = '';
+        } else {
+          loadAttempts += 1;
+          if (loadAttempts > MAX_LOAD_ATTEMPTS) {
+            state.error = 'Failed to load data after several attempts. Press refresh to try again.';
+          }
+        }
+      }
     } finally {
       state.loading = false;
       el.refresh?.classList.remove('spinning');
@@ -361,6 +403,7 @@
 
   el.refresh?.addEventListener('click', () => {
     haptic();
+    loadAttempts = 0; // a manual refresh gets a fresh retry budget
     load();
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });

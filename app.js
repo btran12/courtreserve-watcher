@@ -29,6 +29,9 @@ const count = (s, st) => Object.values(s.people).filter((p) => p.status === st).
 
 let currentData = null;
 
+// Last successful state.json payload, kept so the schedule is still readable with no connection.
+const DATA_CACHE_KEY = 'crw_data_cache';
+
 // ── Device (system) notifications ──
 // Every watch-change toast also raises a matching OS notification when the user allows it,
 // so an alert still arrives with the tab in the background, another app in front, or the
@@ -1569,7 +1572,44 @@ function renderDayView(d) {
   `;
 }
 
-function render(d) {
+// ── Offline cache ──
+// Keep the most recent successful payload so the Watcher can still show the
+// schedule when a fetch fails (no connection, server down, flaky mobile data).
+let lastCachedUpdated = null;
+function saveDataCache(d) {
+  // The poll runs every minute but the payload only changes every ~15; skip
+  // rewriting the (potentially large) blob when nothing new arrived.
+  const updated = d && (d.updated || d.lastRun || d.uploadedAt);
+  if (updated && updated === lastCachedUpdated) return;
+  try {
+    localStorage.setItem(DATA_CACHE_KEY, JSON.stringify({ ts: Date.now(), data: d }));
+    lastCachedUpdated = updated;
+  } catch { /* storage full or private mode — live data still works */ }
+}
+
+function readDataCache() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(DATA_CACHE_KEY) || 'null');
+    return parsed && parsed.data ? parsed : null;
+  } catch { return null; }
+}
+
+// "Updated 7:42am" for live data, or "Offline — showing cached data" for the fallback.
+function setStatus(d, cached) {
+  const statusEl = document.getElementById('status');
+  if (!statusEl) return;
+  const ts = d && (d.updated || d.lastRun || d.uploadedAt);
+  const time = ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  if (cached) {
+    statusEl.innerHTML = `<span class="material-symbols-outlined" style="font-size:12px">cloud_off</span> Offline — showing cached data${time ? ` from ${time}` : ''}`;
+    return;
+  }
+  statusEl.innerHTML = ts
+    ? `<span class="material-symbols-outlined" style="font-size:12px">check_circle</span> Updated ${time}`
+    : '';
+}
+
+function render(d, opts = {}) {
   // Init user name input
   const nameInput = document.getElementById('userNameInput');
   if (nameInput && !nameInput.dataset.bound) {
@@ -1605,12 +1645,10 @@ function render(d) {
   // Same for the participant sheet: pick up the newest id/barcode from the refreshed snapshot.
   if (personSheet) renderPersonSheet();
 
-  checkWatchedChanges(d);
+  // Cached data is a read-only fallback: don't raise change alerts from a stale snapshot.
+  if (!opts.cached) checkWatchedChanges(d);
 
-  const updatedTs = d.updated || d.lastRun || d.uploadedAt;
-  document.getElementById('status').innerHTML = updatedTs 
-    ? `<span class="material-symbols-outlined" style="font-size:12px">check_circle</span> Updated ${new Date(updatedTs).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}` 
-    : '';
+  setStatus(d, !!opts.cached);
 }
 
 
@@ -1772,21 +1810,35 @@ async function load() {
     return; 
   }
   
-  loadAttempts += 1;
-  if (loadAttempts > MAX_LOAD_ATTEMPTS) {
-    // Give up after max attempts — show error so the user can press Refresh to try again.
-    app.innerHTML = '<div class="err">Failed to load data after several attempts. Press refresh to try again.</div>';
-    return;
-  }
-  
   try {
     const r = await fetch(`${src}${src.includes('?') ? '&' : '?'}t=${Date.now()}`, { cache: 'no-store' });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    render(await r.json());
+    const d = await r.json();
+    // Success — cache it, reset the retry budget, and drop any stale status.
+    loadAttempts = 0;
+    saveDataCache(d);
+    render(d);
   } catch (e) {
-    // On failure, stay in the retry loop; the next setInterval / visibilitychange call will attempt again.
-    if (loadAttempts <= MAX_LOAD_ATTEMPTS) {
-      /* keep going — no UI change; renderCurrentView() will show current data or the "Loading events data..." skeleton */
+    // Something is already on screen: keep it and mark the header as offline,
+    // then let the next poll (or visibility change) retry quietly.
+    if (currentData) {
+      setStatus(currentData, true);
+      return;
+    }
+
+    // First paint failed — show the last successful snapshot so the schedule
+    // still works offline. It's a read-only fallback, so skip change alerts.
+    const cached = readDataCache();
+    if (cached) {
+      render(cached.data, { cached: true });
+      return;
+    }
+
+    // No live data and no cache to fall back to. Give the network a few tries
+    // before surfacing a permanent error.
+    loadAttempts += 1;
+    if (loadAttempts > MAX_LOAD_ATTEMPTS) {
+      app.innerHTML = '<div class="err">Failed to load data after several attempts. Check your connection — this page retries automatically.</div>';
     }
   } finally {
   }

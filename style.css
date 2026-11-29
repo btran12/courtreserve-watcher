@@ -2654,6 +2654,13 @@
     color: var(--md-on-surface-variant);
   }
 
+  .checkin-offline {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .checkin-offline .material-symbols-outlined { font-size: 16px; }
+
   .checkin-refresh.spinning .material-symbols-outlined { animation: spin 1s linear infinite; }
 
   @media (max-width: 600px) {
