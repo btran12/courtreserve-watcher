@@ -65,7 +65,12 @@ function buildSlots(events, now) {
     if (!start || ev.IsLeague || ev.TournamentId) continue;
     if (end && end < now) continue;
     const p = zonedParts(start, ev.TimeZone || 'America/New_York');
-    if (!CONFIG.days.includes(p.dow) || p.minutes < CONFIG.startAtOrAfterMinutes) continue;
+    // Track the evening: an event that starts at/after 7:00 PM, or one still running at
+    // 7:00 PM (e.g. 6–8 PM). Real instants keep this correct across midnight.
+    const eveningStart = new Date(start.getTime() + (CONFIG.startAtOrAfterMinutes - p.minutes) * 60000);
+    const startsInEvening = start >= eveningStart;
+    const runsThroughEvening = !!end && end > eveningStart;
+    if (!CONFIG.days.includes(p.dow) || !(startsInEvening || runsThroughEvening)) continue;
     const key = `${p.dateStr} ${p.timeStr}`;
     if (!slots.has(key)) slots.set(key, { key, date: p.dateStr, time: p.timeStr, events: [] });
     slots.get(key).events.push({

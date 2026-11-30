@@ -288,6 +288,11 @@
   .player-section { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
   .player-section h3 { margin: 0; font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--navy-60); }
   .player-section span { font-size: .78rem; color: var(--muted); }
+  /* wins/losses across the recent matches that are loaded */
+  .match-record { display: flex; flex-wrap: wrap; gap: 8px; }
+  .record-pill { border-radius: 999px; padding: 4px 12px; font-size: .74rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .record-pill.win { background: var(--good-soft); color: var(--good); }
+  .record-pill.loss { background: var(--bad-soft); color: var(--bad); }
   .match-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .match { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
   .match-top { display: flex; align-items: center; gap: 8px; font-size: .75rem; color: var(--muted); }
@@ -1257,6 +1262,17 @@ function renderPlayerMatches() {
   const meta = $('playerMatchMeta');
   const more = $('playerMore');
   if (!list) return;
+  const decided = playerState.matches.filter((m) => m.won === true || m.won === false);
+  const wins = decided.filter((m) => m.won === true).length;
+  const losses = decided.length - wins;
+  const record = $('playerRecord');
+  if (record) {
+    record.hidden = decided.length === 0;
+    record.innerHTML = decided.length
+      ? `<span class="record-pill win">${wins} ${wins === 1 ? 'win' : 'wins'}</span>`
+        + `<span class="record-pill loss">${losses} ${losses === 1 ? 'loss' : 'losses'}</span>`
+      : '';
+  }
   list.innerHTML = playerState.matches.length
     ? playerState.matches.map(matchHtml).join('')
     : '<div class="player-empty">No matches found.</div>';
@@ -1305,6 +1321,7 @@ function openPlayer(hit) {
   el.playerBody.innerHTML = `
     <div class="player-head-wrap" id="playerHead">${playerHeadHtml(hit)}</div>
     <div class="player-section"><h3>Recent matches</h3><span id="playerMatchMeta">loading…</span></div>
+    <div class="match-record" id="playerRecord" hidden></div>
     <div class="match-list" id="playerMatchList"><div class="player-loading"><span class="spin"></span> Loading profile and matches…</div></div>
     <button class="ghost" id="playerMore" type="button" hidden>Load more</button>`;
   if (!el.playerModal.open) el.playerModal.showModal();
@@ -1336,6 +1353,8 @@ async function loadPlayerData(hit, seq) {
     const list = $('playerMatchList');
     const detail = err.payload?.hint || err.message || 'request failed';
     if (list) list.innerHTML = `<div class="player-empty">Could not load matches — ${esc(detail)}</div>`;
+    const record = $('playerRecord');
+    if (record) { record.hidden = true; record.innerHTML = ''; }
     const meta = $('playerMatchMeta');
     if (meta) meta.textContent = '';
     const more = $('playerMore');
