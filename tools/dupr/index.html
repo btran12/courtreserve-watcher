@@ -385,8 +385,17 @@
   .rtable tbody tr { cursor: pointer; }
   .rtable tr.sel { background: var(--accent-soft); }
   .rtable .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .rt-pick { width: 30px; padding-right: 0 !important; }
-  .rt-pick input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  .link-badge {
+    display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center;
+    min-width: 16px; height: 16px; padding: 0 2px; margin-right: 5px; border-radius: 999px;
+    background: var(--accent); color: #fff; font-size: .6rem; font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .link-badge.team-1 { background: #3a79e0; }
+  .link-badge.team-2 { background: #0f7b4f; }
+  .link-badge.team-3 { background: #9a5b00; }
+  .link-badge.team-4 { background: #7c3aed; }
+  .link-badge.pending { background: none; border: 1px dashed var(--navy-60); color: var(--navy-60); }
   .rt-name { display: flex; align-items: center; gap: 9px; min-width: 0; }
   .rt-avatar { width: 28px; height: 28px; font-size: .66rem; }
   .rt-name-btn {
@@ -433,11 +442,27 @@
   .team-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 8px; }
   .team-head b { font-size: .9rem; }
   .team-head small { font-size: .74rem; color: var(--muted); }
-  .team-list { display: grid; gap: 6px; }
-  .team-row { display: flex; align-items: baseline; gap: 10px; font-size: .82rem; }
-  .team-row .names { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .team-total { font-weight: 700; font-variant-numeric: tabular-nums; }
-  .team-avg { font-size: .74rem; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 74px; text-align: right; }
+  .team-list { display: flex; flex-direction: column; }
+  .team-row {
+    display: flex; align-items: center; gap: 3px 8px; padding: 5px 0;
+    border-bottom: 1px solid var(--line); font-size: .86rem;
+  }
+  .team-row:last-child { border-bottom: 0; }
+  .team-row .names { min-width: 0; font-weight: 600; }
+  .team-row .names .pair-link { display: inline-flex; color: var(--accent); vertical-align: -3px; }
+  .team-row .pair-link { display: inline-flex; color: var(--accent); }
+  .team-score { margin-left: auto; display: inline-flex; align-items: baseline; gap: 8px; }
+  .team-total { font-size: 1.02rem; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+  .team-avg { font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .team-row.pending { color: var(--muted); }
+  .team-row.pending .names { color: var(--navy); }
+  .team-x {
+    flex: 0 0 auto; display: grid; place-items: center; width: 22px; height: 22px;
+    border: 0; border-radius: 50%; background: none; color: var(--muted);
+    font-size: 1rem; line-height: 1; cursor: pointer;
+  }
+  .team-x:hover { background: var(--bad-soft); color: var(--bad); }
+  .pair-clear { margin-top: 8px; height: 30px; padding: 0 14px; font-size: .74rem; }
 
   .empty-row { padding: 15px 16px; color: var(--muted); font-size: .84rem; }
   .banner { border-radius: 12px; padding: 11px 14px; font-size: .85rem; }
@@ -578,16 +603,22 @@
     }
     .rtable tr:last-child { border-bottom: 0; }
     .rtable td { border: 0; padding: 0; text-align: left; }
-    .rtable td.rt-pick { position: absolute; right: 12px; width: auto; }
-    .rtable tr { position: relative; }
     .rtable td.rt-cell-name { grid-column: 1 / -1; padding-right: 32px; }
     .rtable td.num::before {
       content: attr(data-label); display: block;
       font-size: .58rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--navy-60);
     }
     .rtable td.num { text-align: left; white-space: normal; }
-    .team-row { flex-wrap: wrap; }
-    .team-avg { min-width: 0; text-align: left; }
+    /* one team per two lines: identity on the first, numbers under it, unlink on the right */
+    .team-row {
+      display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-areas: "badge names x" "badge score x";
+      align-items: center; column-gap: 8px; row-gap: 2px;
+    }
+    .team-row .link-badge { grid-area: badge; }
+    .team-row .names { grid-area: names; }
+    .team-score { grid-area: score; margin-left: 0; justify-self: start; }
+    .team-x { grid-area: x; }
 
     /* modals become bottom sheets */
     dialog.modal {
@@ -939,10 +970,11 @@ const store = {
   apiKeyOk: false,
 };
 
-// Research mode: per-player match history (keyed by DUPR id) plus the team-pairing selection.
+// Research mode: per-player match history (keyed by DUPR id) plus as many linked teams as you build.
 const research = {
-  stats: new Map(), // duprId -> { state: 'loading'|'done'|'error', wins, losses, last, hasMore, message }
-  selected: new Set(),
+  stats: new Map(), // duprId -> { state: 'loading'|'done'|'error', wins, losses, last, flames, drops, ... }
+  pairs: [], // completed teams: [[idA, idB], ...]
+  anchor: null, // the first half of the team being built
   pair: false,
   seq: 0, // bumped per run so late responses from an old roster are dropped
 };
@@ -1396,6 +1428,7 @@ const recordCell = (s) => {
 
 const ICON_FLAME = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.6 2c.5 3.3-1.3 4.7-2.7 6.1C8.4 9.7 7 11.1 7 13.7A5.5 5.5 0 0 0 12.5 19a5.5 5.5 0 0 0 5.5-5.4c0-2.3-1.1-4-2.3-5.3-.4 1-1.2 1.7-2 1.9.6-2.8 0-5.1-1.1-8.2z"></path></svg>`;
 const ICON_DROP = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.6c3.1 3.9 6.6 7.1 6.6 11.1a6.6 6.6 0 1 1-13.2 0c0-4 3.5-7.2 6.6-11.1z"></path></svg>`;
+const ICON_CHAIN = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 12h5"></path><path d="M10.5 8.5H8a3.5 3.5 0 1 0 0 7h2.5"></path><path d="M13.5 15.5H16a3.5 3.5 0 1 0 0-7h-2.5"></path></svg>`;
 
 // The numbers behind the icons, so the heat scale is never a black box.
 function formDetail(s) {
@@ -1424,39 +1457,49 @@ function heatIcons(s) {
   return `<span class="heat ${hot ? 'hot' : 'cold'}" role="img" aria-label="${label}" title="${esc(formDetail(s))}">${icons}</span>`;
 }
 
-// Combined doubles rating for every ticked pair, highest first.
+// One click either starts a team, completes the pending one, or unlinks the whole team it belongs to.
+function linkPlayer(id) {
+  const teamAt = research.pairs.findIndex((team) => team.includes(id));
+  if (teamAt >= 0) { research.pairs.splice(teamAt, 1); return; }
+  if (research.anchor === id) { research.anchor = null; return; }
+  if (research.anchor) { research.pairs.push([research.anchor, id]); research.anchor = null; return; }
+  research.anchor = id;
+}
+
+// Every linked team, strongest numbers attached: the first click of a new team is the anchor.
 function teamPanelHtml(picks) {
-  const selected = picks.filter((p) => research.selected.has(p.hit.id));
-  if (selected.length < 2) {
-    return `<div class="rt-team"><div class="team-card">
-      <div class="team-head"><b>Team pairing</b><small>combined = sum of doubles ratings</small></div>
-      <p class="hint" style="margin:0">${selected.length
-        ? 'Tick one more player to see the pair.'
-        : 'Tick two or more players to compare their combined doubles rating.'}</p>
-    </div></div>`;
-  }
-  const rated = selected.filter((p) => p.hit.doubles != null);
-  const pairs = [];
-  for (let i = 0; i < rated.length; i += 1) {
-    for (let j = i + 1; j < rated.length; j += 1) {
-      pairs.push({ a: rated[i].hit, b: rated[j].hit, sum: rated[i].hit.doubles + rated[j].hit.doubles });
-    }
-  }
-  pairs.sort((x, y) => y.sum - x.sum);
-  const shown = pairs.slice(0, 12);
-  const unrated = selected.length - rated.length;
+  const nameOf = (id) => picks.find((p) => p.hit.id === id)?.hit;
+  const teams = research.pairs
+    .map((ids, index) => ({ index, a: nameOf(ids[0]), b: nameOf(ids[1]) }))
+    .filter((t) => t.a && t.b);
+  const anchor = research.anchor ? nameOf(research.anchor) : null;
+
+  const rows = teams.map((t) => {
+    const rated = t.a.doubles != null && t.b.doubles != null;
+    const sum = rated ? t.a.doubles + t.b.doubles : 0;
+    return `<div class="team-row">
+      <span class="link-badge team-${(t.index % 4) + 1}">${t.index + 1}</span>
+      <span class="names">${esc(t.a.name)} <span class="pair-link" aria-hidden="true">${ICON_CHAIN}</span> ${esc(t.b.name)}</span>
+      <span class="team-score">
+        <span class="team-total" title="Combined doubles rating">${rated ? sum.toFixed(3) : 'NR'}</span>
+        <span class="team-avg">${rated ? `avg ${(sum / 2).toFixed(3)}` : 'no doubles rating'}</span>
+      </span>
+      <button class="team-x" type="button" data-unlink-team="${t.index}" aria-label="Unlink team ${t.index + 1}" title="Unlink team ${t.index + 1}">&times;</button>
+    </div>`;
+  }).join('');
+
+  const pending = anchor
+    ? `<div class="team-row pending"><span class="link-badge pending">+</span><span class="names">${esc(anchor.name)}</span><span class="team-score"><span class="team-avg">click a partner to link</span></span></div>`
+    : '';
+
+  const empty = !teams.length && !anchor;
   return `<div class="rt-team"><div class="team-card">
-    <div class="team-head"><b>${selected.length === 2 ? 'Combined doubles rating' : 'Team pairings'}</b>
-      <small>${selected.length === 2 ? 'sum of both doubles ratings, average alongside' : 'highest combined first'}</small></div>
-    <div class="team-list">${shown.length
-      ? shown.map((p) => `<div class="team-row">
-          <span class="names">${esc(p.a.name)} + ${esc(p.b.name)}</span>
-          <span class="team-total" title="Combined doubles rating">${p.sum.toFixed(3)}</span>
-          <span class="team-avg">avg ${(p.sum / 2).toFixed(3)}</span>
-        </div>`).join('')
-      : '<p class="hint" style="margin:0">None of the ticked players has a doubles rating.</p>'}</div>
-    ${pairs.length > shown.length ? `<p class="hint">Top ${shown.length} of ${pairs.length} pairs.</p>` : ''}
-    ${unrated ? `<p class="hint">${unrated} ticked player${unrated === 1 ? ' has' : 's have'} no doubles rating yet.</p>` : ''}
+    <div class="team-head"><b>Linked teams${teams.length ? ` (${teams.length})` : ''}</b>
+      <small>combined doubles rating = sum of both ratings</small></div>
+    ${teams.length ? `<div class="team-list">${rows}</div>` : ''}
+    ${pending}
+    ${empty ? '<p class="hint" style="margin:0">Click a player, then a second one, to link a team. Repeat for as many teams as you need.</p>' : ''}
+    ${empty ? '' : '<button class="ghost pair-clear" type="button" data-unlink-all>Clear all</button>'}
   </div></div>`;
 }
 
@@ -1464,11 +1507,24 @@ function renderResearch() {
   const picks = researchPicks();
   const tokens = locTokens();
   const team = research.pair;
+  // A swapped profile or a new run can leave ids behind; only players still in the table count.
+  const shown = new Set(picks.map((p) => p.hit.id));
+  research.pairs = research.pairs
+    .map((team) => team.filter((id) => shown.has(id)))
+    .filter((team) => team.length === 2);
+  if (research.anchor && !shown.has(research.anchor)) research.anchor = null;
 
   const rows = picks.map((p) => {
     const hit = p.hit;
     const s = research.stats.get(hit.id);
-    const selected = team && research.selected.has(hit.id);
+    const linkIndex = team ? research.pairs.findIndex((teamIds) => teamIds.includes(hit.id)) : -1;
+    const linked = linkIndex >= 0;
+    const pending = team && research.anchor === hit.id;
+    const badge = pending
+      ? '<span class="link-badge pending" title="Waiting for a partner">+</span>'
+      : linked
+        ? `<span class="link-badge team-${(linkIndex % 4) + 1}" title="Team ${linkIndex + 1}">${linkIndex + 1}</span>`
+        : '';
     const meta = [hit.id, hit.address].filter(Boolean).join(' · ');
     const picker = p.hits.length > 1
       ? `<span class="rt-alt" title="This name has ${p.hits.length} profiles — pick the right one">
@@ -1477,13 +1533,12 @@ function renderResearch() {
           </select>
         </span>`
       : '';
-    return `<tr class="rt-row${selected ? ' sel' : ''}" data-id="${esc(hit.id)}">
-      ${team ? `<td class="rt-pick"><input type="checkbox" ${selected ? 'checked' : ''} tabindex="-1" aria-label="Select ${esc(hit.name)}" /></td>` : ''}
+    return `<tr class="rt-row${linked || pending ? ' sel' : ''}" data-id="${esc(hit.id)}">
       <td class="rt-cell-name">
         <span class="rt-name">
           <span class="avatar rt-avatar">${hit.image ? `<img src="${esc(hit.image)}" alt="" loading="lazy" onerror="this.remove()">` : esc(initials(hit.name))}</span>
           <span>
-            <button class="rt-name-btn" type="button" data-open="${esc(hit.id)}" title="Open recent matches">${esc(hit.name)}</button>${heatIcons(s)}${p.outside ? ' <span class="who-id" style="background:var(--warn-soft);color:var(--warn)">outside filter</span>' : ''}
+            ${badge}<button class="rt-name-btn" type="button" data-open="${esc(hit.id)}" title="Open recent matches">${esc(hit.name)}</button>${heatIcons(s)}${p.outside ? ' <span class="who-id" style="background:var(--warn-soft);color:var(--warn)">outside filter</span>' : ''}
             <span class="rt-sub">${esc(meta)}</span>
             ${picker}
           </span>
@@ -1510,16 +1565,15 @@ function renderResearch() {
 
   el.results.innerHTML = `
     <div class="research-tools">
-      <label class="switch"><input type="checkbox" id="pairToggle"${team ? ' checked' : ''} /> Pair as a team</label>
+      <label class="switch"><input type="checkbox" id="pairToggle"${team ? ' checked' : ''} /> Link players</label>
       <span class="hint">${team
-        ? 'Tick players to compare them; each pair lists its combined doubles rating.'
+        ? 'Click a player, then a second one — they link into a team. Repeat to link more teams side by side.'
         : 'Doubles/Singles show the rating with its reliability score (0–100); P marks a provisional rating.'}</span>
     </div>
     ${team ? teamPanelHtml(picks) : ''}
     <div class="table-wrap">
       <table class="rtable">
         <thead><tr>
-          ${team ? '<th class="rt-pick" aria-label="Select"></th>' : ''}
           <th scope="col">Player</th>
           <th scope="col" class="num" title="Age and sex">Age/Sex</th>
           <th scope="col" class="num" title="Doubles rating and its reliability">Doubles</th>
@@ -1527,7 +1581,7 @@ function renderResearch() {
           <th scope="col" class="num" title="Wins–losses over the last 10 decided matches">Last 10</th>
           <th scope="col" class="num">Last match</th>
         </tr></thead>
-        <tbody>${rows || `<tr><td colspan="${team ? 7 : 6}"><div class="empty-row">No names matched${tokens.length ? ` in “${esc(el.locInput.value.trim())}”` : ''}.</div></td></tr>`}</tbody>
+        <tbody>${rows || `<tr><td colspan="6"><div class="empty-row">No names matched${tokens.length ? ` in “${esc(el.locInput.value.trim())}”` : ''}.</div></td></tr>`}</tbody>
       </table>
     </div>`;
   el.resultsPane.hidden = false;
@@ -1987,7 +2041,8 @@ async function runResearch() {
   syncUrl({ player: '' });
   research.seq += 1;
   research.stats.clear();
-  research.selected.clear();
+  research.pairs.length = 0;
+  research.anchor = null;
   el.multiGo.disabled = true;
   try {
     applyLookup(await lookupNames(names, (done) => {
@@ -2020,7 +2075,8 @@ function setMode(mode) {
   store.picks = {};
   research.seq += 1;
   research.stats.clear();
-  research.selected.clear();
+  research.pairs.length = 0;
+  research.anchor = null;
   el.resultsPane.hidden = true;
   // Switching modes drops the results, so the link must stop advertising a search.
   clearUrlKeys('q', 'names', 'player', 'mode', 'pair');
@@ -2049,7 +2105,8 @@ el.clearBtn.addEventListener('click', () => {
   store.picks = {};
   research.seq += 1;
   research.stats.clear();
-  research.selected.clear();
+  research.pairs.length = 0;
+  research.anchor = null;
   el.resultsPane.hidden = true;
   clearUrlKeys('names', 'player', 'mode', 'pair');
 });
@@ -2116,7 +2173,7 @@ el.results.addEventListener('change', (e) => {
   if (e.target.id === 'pairToggle') {
     haptic();
     research.pair = e.target.checked;
-    if (!research.pair) research.selected.clear();
+    if (!research.pair) { research.pairs.length = 0; research.anchor = null; }
     syncUrl();
     render();
     return;
@@ -2131,9 +2188,23 @@ el.results.addEventListener('change', (e) => {
 });
 
 el.results.addEventListener('click', (e) => {
-  // Opening the picker must not also open the profile or toggle the team selection.
+  // Opening the picker must not also open the profile or change the pairing.
   if (e.target.closest('.rt-alt')) return;
-  // Research rows: the name opens the profile, the row toggles the team selection.
+  const unlinkTeam = e.target.closest('[data-unlink-team]');
+  if (unlinkTeam) {
+    haptic();
+    research.pairs.splice(Number(unlinkTeam.dataset.unlinkTeam), 1);
+    render();
+    return;
+  }
+  if (e.target.closest('[data-unlink-all]')) {
+    haptic();
+    research.pairs.length = 0;
+    research.anchor = null;
+    render();
+    return;
+  }
+  // Research rows: the name opens the profile, the row links teams.
   const open = e.target.closest('[data-open]');
   if (open) {
     const hit = findHit(open.dataset.open);
@@ -2145,8 +2216,7 @@ el.results.addEventListener('click', (e) => {
     const hit = findHit(rtRow.dataset.id);
     if (store.mode === 'research' && research.pair) {
       haptic();
-      if (research.selected.has(rtRow.dataset.id)) research.selected.delete(rtRow.dataset.id);
-      else research.selected.add(rtRow.dataset.id);
+      linkPlayer(rtRow.dataset.id);
       render();
       return;
     }

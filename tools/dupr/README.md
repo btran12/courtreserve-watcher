@@ -232,9 +232,12 @@ Styled after the DUPR dashboard (navy `#05155E`, accent `#3A79E0`, white cards, 
   One signal = 1 icon, two = 2, three or four = 3 icons (maximum danger). The two sides are exclusive:
   a player on four or more straight losses shows water instead of fire, however lopsided their earlier
   wins were. Hovering the icons shows the exact numbers behind the count.
-- **Pair as a team** (research only) — ticks players and shows every pair's **combined doubles rating**
-  (the sum, with the average alongside), highest first. Handy for league caps; unrated pairs are skipped
-  and the name still opens the profile.
+- **Link players** (research only) — click one row to start a team, then click a second to link the two:
+  both rows get a numbered badge in the team's colour and the card above the table lists every team
+  with its **combined doubles rating** (the sum, with the average alongside). Keep clicking pairs to
+  build as many teams as you need; each one is numbered and removed individually (×), or all at once
+  with **Clear all**. Clicking a linked row unlinks that team, clicking the pending row cancels it, and
+  the name still opens the profile. Handy for league caps and picking a doubles pairing.
 - **Location filter** — matched against the address text DUPR returns for each profile
   (`shortAddress`, e.g. `Granby, CT, US`), not against any geocoding or radius. Format:
   - comma-separated tokens, any match passes (`CT, MA`);
@@ -248,7 +251,7 @@ Styled after the DUPR dashboard (navy `#05155E`, accent `#3A79E0`, white cards, 
 - **Sort by doubles** re-orders rows; in research mode it also ranks the table by doubles rating and
   picks the highest-rated same-name profile for each name.
 - **Share Results** — copies the current search as a link (a research search carries
-  `mode=research` and, with pairing on, `pair=1`). When this browser holds an API key the
+  `mode=research` and, with linking on, `pair=1`). When this browser holds an API key the
   endpoint accepts, the copied link also carries it (`?key=…`), so whoever opens it can run the same
   lookups without pasting anything — anyone holding that link holds the key. Without a working key the
   link only describes the search. The sharer's address bar never keeps the key; the recipient's page
