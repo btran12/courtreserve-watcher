@@ -22,7 +22,7 @@ So this server keeps the cookie and does the calls; the page in `index.html` tal
    | Cookie | What it is |
    |---|---|
    | `__Host-dupr_at` | JWT **access token** — this is the one that authenticates the API |
-   | `__Host-dupr_rt` | refresh token (include it, the proxy doesn't refresh on its own) |
+   | `__Host-dupr_rt` | refresh token — lets the proxy renew the session by itself (`POST /auth/v2.0/refresh`) |
 
    Everything else in that list is noise: `_ga*`, `_fbp`, `_gcl_au`, `ab.storage.*`, `__stripe_mid`,
    `__stripe_sid`, `_s` (app.link), `NID`, `JSESSIONID` / `action.mediadegrees.com`, Facebook `fr`/`_acl`,
@@ -36,15 +36,20 @@ So this server keeps the cookie and does the calls; the page in `index.html` tal
    ```
 
    or set `DUPR_COOKIE` in the environment.
+
+   With `__Host-dupr_rt` in the cookie the proxy renews the access token on its own and writes the
+   rotated cookie back to `cookie.txt`, so a restart keeps working. Without it the cookie simply
+   expires when DUPR ends the session and you copy a fresh one.
 4. Run the proxy and open the page:
 
    ```bash
    npm run dupr          # → http://localhost:8787
    ```
 
-The proxy sends the cookie on each request; if DUPR instead wants the access token as a bearer
-header it retries once with `Authorization: Bearer <__Host-dupr_at>` and keeps using that mode
-(you can force it with `DUPR_AUTH="Bearer …"`).
+The proxy sends the cookie on each request; if DUPR rejects it (`401`/`403`) it refreshes the
+session once and retries; if DUPR instead wants the access token as a bearer header it retries once
+with `Authorization: Bearer <__Host-dupr_at>` and keeps using that mode (you can force it with
+`DUPR_AUTH="Bearer …"`).
 
 ### Using your own cookie from the page
 
@@ -91,7 +96,8 @@ CORS is configured on the API (headers `content-type, x-dupr-token, x-dupr-cooki
 1. **CloudFormation → Create stack → With new resources** → upload `aws/dupr-apigw-template.yaml`.
 2. Parameters: `AllowedOrigin` = the origin that hosts your page (e.g. `https://you.github.io`) or
    `*` while testing; `DuprCookie` **may be left empty** (each visitor then supplies their own via
-   the page's **Settings** modal); `ApiToken` = a long random string if you want `/api/*` locked.
+   the page's **Settings** modal, or the stack reads the shared session from `CookieParam`);
+   `ApiToken` = a long random string if you want `/api/*` locked.
 3. Create, then copy the **Outputs → `ApiBaseUrl`** value, e.g.
    `https://abc123.execute-api.us-east-1.amazonaws.com`.
 4. Host `tools/dupr/index.html` anywhere static (GitHub Pages, S3 + CloudFront, Netlify…). The page
@@ -118,7 +124,9 @@ Use `aws/dupr-template.yaml`:
 
    | Parameter | What to put |
    |---|---|
-   | `DuprCookie` | `__Host-dupr_at=eyJ…; __Host-dupr_rt=eyJ…` (or just the JWT) — stored as the function's `DUPR_COOKIE` |
+   | `DuprCookie` | optional fallback: `__Host-dupr_at=eyJ…; __Host-dupr_rt=eyJ…`. The cookie normally lives in `CookieParam` (SSM) instead |
+   | `CookieParam` | SSM SecureString path holding the cookie, default `/free-dupr/dupr-cookie` — the function reads, renews and rewrites it (see below) |
+   | `RefreshSchedule` | optional EventBridge schedule (e.g. `rate(1 day)`, `rate(10 days)`) that renews the cookie while nobody is using the API; empty = renew on demand only |
    | `ApiToken` | a long random string; then `/api/*` requires it in the `x-dupr-token` header. Leave blank only if you really want an open endpoint |
    | `AllowedOrigin` | `*` for testing, or your site origin to restrict CORS |
    | `States` / `SearchLat` / `SearchLng` | defaults are CT,MA and East Hartford |
@@ -155,9 +163,31 @@ curl "$URL/api/player/99V2GJ/matches?limit=10&offset=0" -H "x-dupr-token: $TOKEN
 
 Notes for the Lambda flavour:
 
-- The cookie lives in the function's environment (`NoEcho` parameter). Rotating it means a stack
-  update with a fresh `DuprCookie` — or move it to SSM SecureString and read it at cold start.
-  With the API Gateway template the cookie is optional: visitors can bring their own.
+- **Cookie renewal.** The full cookie — both `__Host-dupr_at` and `__Host-dupr_rt` — belongs in an
+  SSM SecureString, which the function reads instead of the stack parameter:
+
+  ```bash
+  aws ssm put-parameter --name /free-dupr/dupr-cookie --type SecureString --overwrite \
+    --value "__Host-dupr_at=eyJ…; __Host-dupr_rt=eyJ…"
+  ```
+
+  - **Cold start** reads the parameter (falling back to `DuprCookie` when it is empty or missing).
+  - **On `401`/`403`** the function calls `POST /auth/v2.0/refresh`, merges the returned `Set-Cookie`
+    values over its copy, retries the request once, and writes the rotated cookie back to the
+    parameter. That is single-flight per container, and a refused refresh is retried at most once a
+    minute so a dead session does not hammer DUPR.
+  - **When another warm container rotated the token first**, the refresh is rejected; the function
+    re-reads the parameter, picks up that container's cookie and retries — so a warm container never
+    needs a cold start to notice a new session.
+  - **Proactively**, set `RefreshSchedule` (e.g. `rate(1 day)` or `rate(10 days)` — EventBridge
+    wants the plural unit for values above 1). The rule invokes the function with
+    `{"action":"refresh"}`, which rotates the cookie and returns `{"refreshed":true}`; each run logs
+    one line in CloudWatch. Leave it empty and the cookie is only renewed when a request is rejected.
+
+  A manual re-login is only needed if DUPR invalidates the refresh token or logs the session out —
+  `/api/status` (`refreshTokenFound`) tells you whether the stored cookie still has one, and the
+  `401` hint says whether renewal was attempted.
+- With the API Gateway template the cookie is optional: visitors can bring their own.
 - The cache is per warm container (no shared `/tmp`), so a cold start refetches. Fine for occasional use.
 - Cold start ≈ 0.5–1 s; the first bulk call after idle is the slow one.
 - The stack keeps one small log group (`/aws/lambda/<stack>-dupr-lookup`, 14-day retention).
@@ -204,7 +234,8 @@ Styled after the DUPR dashboard (navy `#05155E`, accent `#3A79E0`, white cards, 
   green ≥ 80, amber ≥ 50, red below that. A high rating with low reliability (e.g. rel 10) is weak.
 - Results are cached in `tools/dupr/cache.json` for 6 h (`DUPR_CACHE_MINUTES`), so re-running a
   roster costs no extra DUPR requests.
-- The cookie expires when DUPR logs the session out; copy a fresh one and restart the proxy.
+- The cookie expires when DUPR logs the session out. With the refresh token stored (see the Lambda
+  notes) the proxy renews it on its own; otherwise copy a fresh one and restart the proxy.
 
 ## Env vars
 
@@ -212,6 +243,7 @@ Styled after the DUPR dashboard (navy `#05155E`, accent `#3A79E0`, white cards, 
 |---|---|---|
 | `PORT` | `8787` | HTTP port for the local page |
 | `DUPR_COOKIE` / `DUPR_COOKIE_FILE` | `tools/dupr/cookie.txt` | `__Host-dupr_at` (+ `__Host-dupr_rt`) cookie string |
+| `DUPR_COOKIE_PARAM` | – | Lambda only: SSM SecureString path read (and rewritten on refresh) instead of `DUPR_COOKIE` |
 | `DUPR_AUTH` | – | send this verbatim as `Authorization` instead of a cookie (e.g. `Bearer eyJ…`) |
 | `DUPR_LAT` / `DUPR_LNG` | `41.5623209` / `-72.6506488` | search bias location (East Hartford) |
 | `DUPR_STATES` | `CT,MA` | comma-separated states treated as "local" |

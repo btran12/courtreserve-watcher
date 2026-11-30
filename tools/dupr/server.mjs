@@ -8,17 +8,24 @@ import { createEngine, createRouter } from './app.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 8787;
+const COOKIE_FILE = process.env.DUPR_COOKIE_FILE || path.join(HERE, 'cookie.txt');
 
 function loadCookieFile() {
   if (process.env.DUPR_COOKIE) return process.env.DUPR_COOKIE;
   try {
-    return fs.readFileSync(process.env.DUPR_COOKIE_FILE || path.join(HERE, 'cookie.txt'), 'utf8');
+    return fs.readFileSync(COOKIE_FILE, 'utf8');
   } catch {
     return '';
   }
 }
 
-const engine = createEngine({ ...process.env, DUPR_COOKIE: loadCookieFile() });
+// A refresh rotates __Host-dupr_rt, so the copy in cookie.txt goes stale; write the new one back
+// (only when the cookie came from the file — an env var would win on the next start anyway).
+const persistCookie = process.env.DUPR_COOKIE
+  ? null
+  : (value) => fs.writeFileSync(COOKIE_FILE, `${value}\n`);
+
+const engine = createEngine({ ...process.env, DUPR_COOKIE: loadCookieFile() }, { persistCookie });
 engine.loadCache(path.join(HERE, 'cache.json'), fs);
 
 const html = fs.readFileSync(path.join(HERE, 'index.html'), 'utf8');
@@ -65,6 +72,7 @@ server.listen(PORT, () => {
   console.log(`DUPR search proxy → http://localhost:${PORT}`);
   console.log(`  cookie: ${s.cookieSet ? 'loaded' : 'MISSING (put it in tools/dupr/cookie.txt or DUPR_COOKIE)'}`);
   console.log(`  __Host-dupr_at: ${s.accessTokenFound ? 'found' : 'not found in cookie'}`);
+  console.log(`  __Host-dupr_rt: ${s.refreshTokenFound ? 'found (session renews itself)' : 'not found — the cookie cannot renew itself'}`);
   console.log(`  auth mode: ${s.authMode} · states: ${s.states.join(', ') || '(none)'} · origin: ${s.lat},${s.lng} · cache: ${s.cached} queries`);
   if (process.env.DUPR_API_TOKEN) console.log('  api token: required on /api/* (x-dupr-token)');
 });

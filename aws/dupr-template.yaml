@@ -3,17 +3,37 @@ Description: >-
   DUPR lookup API for the CourtReserve watcher - one Lambda function behind a public
   Function URL exposing the /api/search, /api/bulk, /api/status and /api/verify endpoints.
   The lookup page is hosted separately and points at the FunctionUrl output. The DUPR session
-  cookie is supplied as a stack parameter.
+  cookie lives in an SSM SecureString parameter and renews itself; visitors can still bring
+  their own cookie.
 
 Parameters:
   DuprCookie:
     Type: String
     NoEcho: true
-    MinLength: 20
+    Default: ''
     Description: >-
       DUPR session cookie line from dashboard.dupr.com DevTools, e.g.
       "__Host-dupr_at=eyJ...; __Host-dupr_rt=eyJ..." (a bare JWT also works).
-      This is the default session; visitors can still paste their own cookie in the page.
+      Optional fallback: the cookie normally lives in the CookieParam SSM parameter, which the
+      function reads and renews on its own. This value is used when that parameter is empty.
+
+  CookieParam:
+    Type: String
+    Default: /free-dupr/dupr-cookie
+    Description: >-
+      Absolute SSM parameter path, starting with "/", holding the DUPR cookie
+      (__Host-dupr_at and __Host-dupr_rt) as a SecureString. The function reads it at cold
+      start, renews it through POST /auth/v2.0/refresh when DUPR answers 401/403, and writes
+      the rotated cookie back. Leave empty to use only DuprCookie.
+
+  RefreshSchedule:
+    Type: String
+    Default: ''
+    Description: >-
+      Optional EventBridge schedule that renews the stored cookie while the API is idle, e.g.
+      rate(1 day), rate(10 days) or cron(0 12 * * ? *). Use the plural unit when the value is
+      not 1. Each run invokes the function with {"action":"refresh"} and rotates the cookie, so
+      it never goes stale. Leave empty to renew only when a request is rejected.
 
   ApiToken:
     Type: String
@@ -90,6 +110,25 @@ Resources:
             Action: sts:AssumeRole
       ManagedPolicyArns:
         - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole'
+      Policies:
+        - PolicyName: dupr-cookie-param
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:PutParameter
+                Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${CookieParam}'
+              - Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:Encrypt
+                  - kms:GenerateDataKey
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    'kms:ViaService': !Sub 'ssm.${AWS::Region}.amazonaws.com'
 
   LookupFunction:
     Type: AWS::Lambda::Function
@@ -106,6 +145,7 @@ Resources:
       Environment:
         Variables:
           DUPR_COOKIE: !Ref DuprCookie
+          DUPR_COOKIE_PARAM: !Ref CookieParam
           DUPR_API_TOKEN: !Ref ApiToken
           DUPR_STATES: !Ref States
           DUPR_LAT: !Ref SearchLat
@@ -121,7 +161,7 @@ Resources:
           // (lambda.mjs) and the CloudFormation build (build-template.mjs, which inlines it).
           //
           // Keep this file free of imports so it can be concatenated into a single CommonJS Lambda source.
-          
+
           const BASE = 'https://api.dupr.com';
           const API = `${BASE}/player/v1.0/search`;
           const API_BY_DUPR = `${BASE}/player/search/byDuprId`;
@@ -130,6 +170,7 @@ Resources:
           // /match/v1.0/history/unauthenticated route is retired, and the /admin/... replacement needs
           // admin access, so this is the route that works with a normal DUPR session.
           const API_MATCHES = (id) => `${BASE}/player/v1.0/${encodeURIComponent(id)}/history`;
+          const REFRESH_URL = `${BASE}/auth/v2.0/refresh`;
           const matchBody = (offset, limit) => JSON.stringify({
             filters: { eventFormat: null },
             limit,
@@ -139,9 +180,9 @@ Resources:
           const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
           const PAGE_SIZE = 10; // DUPR rejects larger limits
           const MATCH_PAGE = 10; // the player-history endpoint pages 10 at a time
-          
+
           const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-          
+
           // Accepts "name=value; name2=value2" with an optional leading "Cookie:"; a bare JWT becomes
           // __Host-dupr_at (the access token cookie DUPR actually checks).
           function normalizeCookie(value) {
@@ -154,14 +195,14 @@ Resources:
             if (!out.includes('=') && out.startsWith('eyJ')) out = `__Host-dupr_at=${out}`;
             return out;
           }
-          
+
           const toRating = (value) => {
             const n = Number(value);
             return Number.isFinite(n) && n > 0 ? n : null;
           };
-          
+
           const cookieAccessToken = (cookie) => (/(?:^|;\s*)__Host-dupr_at=([^;]+)/.exec(cookie || '') || [])[1] || '';
-          
+
           function annotate(hit) {
             const address = hit.shortAddress || null;
             const state = (/([A-Z]{2}),\s*US$/i.exec(address || '') || [])[1]?.toUpperCase() || null;
@@ -182,9 +223,27 @@ Resources:
               inRegion: !!state,
             };
           }
-          
+
           const playerNameOf = (p) => p?.fullName || p?.fullname || '';
-          
+
+          // Merge Set-Cookie response headers into a "name=value; name=value" cookie string. An empty
+          // value is how a server clears a cookie, so it removes the pair instead of storing "name=".
+          function mergeSetCookies(cookie, setCookies = []) {
+            const jar = new Map();
+            const put = (pair) => {
+              const text = String(pair || '').trim();
+              const i = text.indexOf('=');
+              if (i <= 0) return;
+              const name = text.slice(0, i).trim();
+              const value = text.slice(i + 1).trim();
+              if (value) jar.set(name, value);
+              else jar.delete(name);
+            };
+            String(cookie || '').split(';').forEach(put);
+            for (const header of setCookies) put(String(header).split(';')[0]);
+            return [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
+          }
+
           // Turn one raw DUPR match into something the page can render without knowing DUPR's schema.
           function annotateMatch(match, userId, playerName = '') {
             const teams = Array.isArray(match.teams) ? match.teams : [];
@@ -192,7 +251,7 @@ Resources:
             const nameMatch = (p) => p && playerName
               && playerNameOf(p).trim().toLowerCase() === String(playerName).trim().toLowerCase();
             const isMe = (p) => idMatch(p) || nameMatch(p);
-          
+
             const playerTeam = teams.find((t) => isMe(t.player1) || isMe(t.player2)) || teams[0] || null;
             const opponentTeam = teams.find((t) => t !== playerTeam) || null;
             const meIsPlayer1 = !!(playerTeam && isMe(playerTeam.player1));
@@ -204,7 +263,7 @@ Resources:
             const impactRaw = meIsPlayer1
               ? (singles ? pre.matchSingleRatingImpactPlayer1 : pre.matchDoubleRatingImpactPlayer1)
               : (singles ? pre.matchSingleRatingImpactPlayer2 : pre.matchDoubleRatingImpactPlayer2);
-          
+
             const games = [];
             for (let i = 1; i <= 5; i += 1) {
               const you = playerTeam?.[`game${i}`];
@@ -212,7 +271,7 @@ Resources:
               if (you == null || you === -1) break;
               games.push([you, them]);
             }
-          
+
             const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
             // Each team carries its own preMatchRatingAndImpact, so every player's rating for this
             // match is already in the payload. Fall back to the player object's current rating.
@@ -232,13 +291,13 @@ Resources:
                 rating: preRating ?? num(singles ? current.singles : current.doubles),
               };
             };
-          
+
             const partner = playerTeam ? (meIsPlayer1 ? playerTeam.player2 : playerTeam.player1) : null;
             const partnerEntry = partner ? playerEntry(partner, playerTeam, meIsPlayer1 ? 2 : 1) : null;
             const opponents = [1, 2]
               .map((which) => playerEntry(which === 1 ? opponentTeam?.player1 : opponentTeam?.player2, opponentTeam, which))
               .filter(Boolean);
-          
+
             return {
               id: match.matchId ?? match.id,
               date: match.eventDate || match.matchDate || null,
@@ -253,10 +312,12 @@ Resources:
               impact: num(impactRaw),
             };
           }
-          
-          function createEngine(env = process.env) {
+
+          function createEngine(env = process.env, options = {}) {
             const cookie = normalizeCookie(env.DUPR_COOKIE || '');
             const accessToken = (/(?:^|;\s*)__Host-dupr_at=([^;]+)/.exec(cookie) || [])[1] || '';
+            const persistCookie = typeof options.persistCookie === 'function' ? options.persistCookie : null;
+            const reloadCookie = typeof options.reloadCookie === 'function' ? options.reloadCookie : null;
             const cfg = {
               cookie,
               accessToken,
@@ -268,13 +329,13 @@ Resources:
               ttlMs: (Number(env.DUPR_CACHE_MINUTES) || 360) * 60_000,
               explicitAuth: env.DUPR_AUTH || '',
             };
-          
+
             const cache = new Map();
             const idCache = new Map();
             const playerCache = new Map();
             const matchCache = new Map();
             let authMode = cfg.explicitAuth ? 'header' : 'cookie'; // flips to 'header' if DUPR prefers that
-          
+
             // Auth context for one request: the user's own cookie when supplied, else the configured default.
             const authFrom = (cookieHeader) => {
               const supplied = normalizeCookie(cookieHeader || '');
@@ -282,7 +343,7 @@ Resources:
               return { cookie: supplied, accessToken: cookieAccessToken(supplied), explicitAuth: cfg.explicitAuth, supplied: true };
             };
             const defaultAuth = () => authFrom('');
-          
+
             const baseHeaders = {
               accept: 'application/json',
               'accept-language': 'en-US,en;q=0.9',
@@ -294,7 +355,67 @@ Resources:
               'user-agent': UA,
               'x-dupr-client-capabilities': 'totp,webauthn',
             };
-          
+
+            // The configured session carries __Host-dupr_rt, so it can mint a new access token when
+            // DUPR answers 401/403. Refreshes are single-flight and briefly backed off after a failure.
+            const hasRefreshToken = () => /(?:^|;\s*)__Host-dupr_rt=/.test(cfg.cookie || '');
+            let refreshing = null;
+            let refreshFailedAt = 0;
+
+            async function refreshCookie() {
+              if (!hasRefreshToken()) return null;
+              if (refreshing) return refreshing;
+              if (Date.now() - refreshFailedAt < 60_000) return null;
+
+              refreshing = (async () => {
+                try {
+                  const res = await fetch(REFRESH_URL, {
+                    method: 'POST',
+                    headers: { ...baseHeaders, cookie: cfg.cookie },
+                  });
+                  let json = null;
+                  try { json = await res.json(); } catch { /* an empty body is normal */ }
+                  if (res.status !== 200) {
+                    // Another warm container may have rotated the refresh token first; pick up its
+                    // cookie and let the caller retry with that instead of failing the request.
+                    if (reloadCookie) {
+                      const latest = await reloadCookie();
+                      if (latest && latest !== cfg.cookie) {
+                        cfg.cookie = latest;
+                        cfg.accessToken = cookieAccessToken(latest);
+                        refreshFailedAt = 0;
+                        return latest;
+                      }
+                    }
+                    refreshFailedAt = Date.now();
+                    return null;
+                  }
+
+                  const setCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+                  let next = mergeSetCookies(cfg.cookie, setCookies);
+                  // Defensive: some deployments answer with the tokens in the body instead.
+                  if (json?.accessToken) next = mergeSetCookies(next, [`__Host-dupr_at=${json.accessToken}`]);
+                  if (json?.refreshToken) next = mergeSetCookies(next, [`__Host-dupr_rt=${json.refreshToken}`]);
+                  if (!next || next === cfg.cookie) return null;
+
+                  cfg.cookie = next;
+                  cfg.accessToken = cookieAccessToken(next);
+                  refreshFailedAt = 0;
+                  if (persistCookie) {
+                    try { await persistCookie(next); } catch (e) { console.error('persist cookie failed:', e.message); }
+                  }
+                  return next;
+                } catch {
+                  refreshFailedAt = Date.now();
+                  return null;
+                } finally {
+                  refreshing = null;
+                }
+              })();
+
+              return refreshing;
+            }
+
             async function callApi(url, { method = 'GET', body, headers: extraHeaders = {} } = {}, auth, mode = authMode) {
               const useHeader = mode === 'header';
               const authHeaders = useHeader
@@ -315,17 +436,30 @@ Resources:
               try { json = JSON.parse(text); } catch { /* non-JSON, e.g. a block page */ }
               return { status: res.status, json, text, mode };
             }
-          
-            // Cookie first; if DUPR rejects it, retry once with the access token as a bearer header.
+
+            // Cookie first; if DUPR rejects it, try a refresh (configured session only), then the
+            // access token as a bearer header.
             async function callWithAuth(url, opts, auth) {
-              const first = await callApi(url, opts, auth);
+              // A refresh replaces cfg.cookie, so a snapshot taken earlier in the same request can be
+              // stale; re-read the configured session unless the caller supplied their own cookie.
+              const current = auth.supplied ? auth : defaultAuth();
+              const first = await callApi(url, opts, current);
               if (first.status !== 401 && first.status !== 403) return first;
-              if (authMode !== 'cookie' || (!auth.accessToken && !auth.explicitAuth)) return first;
-              const second = await callApi(url, opts, auth, 'header');
+
+              if (!current.supplied && hasRefreshToken()) {
+                const fresh = await refreshCookie();
+                if (fresh) {
+                  const retry = await callApi(url, opts, defaultAuth());
+                  if (retry.status !== 401 && retry.status !== 403) return retry;
+                }
+              }
+
+              if (authMode !== 'cookie' || (!current.accessToken && !current.explicitAuth)) return first;
+              const second = await callApi(url, opts, current, 'header');
               if (second.status === 200) { authMode = 'header'; return second; }
               return first;
             }
-          
+
             const searchBody = (query, offset) => JSON.stringify({
               limit: PAGE_SIZE,
               offset,
@@ -334,13 +468,13 @@ Resources:
               includeUnclaimedPlayers: true,
               filter: { lat: cfg.lat, lng: cfg.lng, rating: { maxRating: null, minRating: null }, locationText: '' },
             });
-          
+
             const searchPage = (query, offset, auth, mode = authMode) =>
               callApi(API, { method: 'POST', body: searchBody(query, offset) }, auth, mode);
-          
+
             const searchWithAuth = (query, offset, auth) =>
               callWithAuth(API, { method: 'POST', body: searchBody(query, offset) }, auth);
-          
+
             const failureMessage = (json) => {
               if (!json) return null;
               const errors = Array.isArray(json.errors)
@@ -348,36 +482,45 @@ Resources:
                 : '';
               return json.message || errors || json.error || null;
             };
-          
+
+            // One hint per reason the configured session can be rejected: nothing stored, a stored
+            // cookie without a refresh token, and a refresh that DUPR refused (session really over).
+            const rejectedHint = (auth) => {
+              if (auth.supplied) {
+                return 'The cookie you supplied was rejected — it is probably expired; copy a fresh __Host-dupr_at from dashboard.dupr.com.';
+              }
+              if (!cfg.cookie && !cfg.explicitAuth) {
+                return 'Copy the __Host-dupr_at cookie (api.dupr.com) into the DUPR_COOKIE setting.';
+              }
+              if (hasRefreshToken()) {
+                return 'The stored session was rejected and could not be renewed — log in at dashboard.dupr.com and store a fresh cookie.';
+              }
+              return 'The __Host-dupr_at access token was rejected — it has probably expired; copy a fresh cookie, including __Host-dupr_rt so it can renew itself.';
+            };
+
             const failure = (res, auth) => {
               const rejected = res.status === 401 || res.status === 403;
               return {
                 status: res.status,
                 error: rejected ? 'cookie-rejected' : 'request-failed',
                 message: failureMessage(res.json) || `HTTP ${res.status}`,
-                hint: rejected
-                  ? (auth.supplied
-                    ? 'The cookie you supplied was rejected — it is probably expired; copy a fresh __Host-dupr_at from dashboard.dupr.com.'
-                    : (auth.accessToken
-                      ? 'The __Host-dupr_at access token was sent but rejected — it has probably expired; copy a fresh cookie.'
-                      : 'Copy the __Host-dupr_at cookie (api.dupr.com) into the DUPR_COOKIE setting.'))
-                  : undefined,
+                hint: rejected ? rejectedHint(auth) : undefined,
               };
             };
-          
+
             // DUPR's match-history/profile endpoints take the internal numeric user id, while search results
             // expose the 6-character DUPR id. Map one to the other once per warm container.
             async function resolveUserId(duprId, auth) {
               const key = String(duprId);
               const cached = idCache.get(key);
               if (cached && Date.now() - cached.at < cfg.ttlMs) return cached.value;
-          
+
               const res = await callWithAuth(API_BY_DUPR, {
                 method: 'POST',
                 body: JSON.stringify({ duprId: key }),
               }, auth);
               if (res.status !== 200 || !res.json) return { ...failure(res, auth), duprId: key, userId: null };
-          
+
               const list = res.json.results
                 || (Array.isArray(res.json.result) ? res.json.result : res.json.result?.results)
                 || res.json.result?.hits
@@ -387,15 +530,15 @@ Resources:
               idCache.set(key, { at: Date.now(), value });
               return value;
             }
-          
+
             async function profile(duprId, auth = defaultAuth()) {
               const key = String(duprId);
               const cached = playerCache.get(key);
               if (cached && Date.now() - cached.at < cfg.ttlMs) return { ...cached.value, cached: true };
-          
+
               const resolved = await resolveUserId(key, auth);
               if (resolved.error) return resolved;
-          
+
               const userId = resolved.userId || key;
               const res = await callWithAuth(API_PLAYER(userId), { method: 'GET' }, auth);
               if (res.status !== 200 || !res.json) {
@@ -406,7 +549,7 @@ Resources:
               playerCache.set(key, { at: Date.now(), value });
               return value;
             }
-          
+
             async function matches(duprId, { offset = 0, limit = MATCH_PAGE, playerName = '' } = {}, auth = defaultAuth()) {
               const key = String(duprId);
               const off = Math.max(0, Number(offset) || 0);
@@ -414,18 +557,18 @@ Resources:
               const cacheKey = `${key}:${off}:${lim}:${String(playerName).toLowerCase()}`;
               const cached = matchCache.get(cacheKey);
               if (cached && Date.now() - cached.at < cfg.ttlMs) return { ...cached.value, cached: true };
-          
+
               const resolved = await resolveUserId(key, auth);
               if (resolved.error) {
                 return { duprId: key, offset: off, limit: lim, hits: [], total: 0, hasMore: false, ...resolved };
               }
-          
+
               const userId = resolved.userId || key;
               const res = await callWithAuth(API_MATCHES(userId), { method: 'POST', body: matchBody(off, lim) }, auth);
               if (res.status !== 200 || !res.json || res.json.status === 'FAILURE') {
                 return { duprId: key, userId, offset: off, limit: lim, hits: [], total: 0, hasMore: false, ...failure(res, auth) };
               }
-          
+
               // The player-history route answers with { result: { hits, hasMore } }; keep the admin/legacy
               // { results: [{ hits }] } shape working too.
               const result = res.json.result
@@ -446,12 +589,12 @@ Resources:
               matchCache.set(cacheKey, { at: Date.now(), value });
               return value;
             }
-          
+
             async function lookup(query, auth = defaultAuth()) {
               const key = String(query).toLowerCase().replace(/\s+/g, ' ').trim();
               const hit = cache.get(key);
               if (hit && Date.now() - hit.at < cfg.ttlMs) return { ...hit, cached: true };
-          
+
               const hits = [];
               let total = 0;
               let status = 0;
@@ -459,19 +602,7 @@ Resources:
                 const res = await searchWithAuth(query, page * PAGE_SIZE, auth);
                 status = res.status;
                 if (res.status === 401 || res.status === 403) {
-                  return {
-                    query,
-                    status,
-                    error: 'cookie-rejected',
-                    message: res.json?.message || 'DUPR rejected the session cookie',
-                    hint: auth.supplied
-                      ? 'The cookie you supplied was rejected — it is probably expired; copy a fresh __Host-dupr_at from dashboard.dupr.com.'
-                      : (auth.accessToken
-                        ? 'The __Host-dupr_at access token was sent but rejected — it has probably expired; copy a fresh cookie.'
-                        : 'Copy the __Host-dupr_at cookie (api.dupr.com) into the DUPR_COOKIE setting.'),
-                    hits: [],
-                    total: 0,
-                  };
+                  return { query, hits: [], total: 0, ...failure(res, auth) };
                 }
                 if (res.status !== 200 || !res.json) {
                   return { query, status, error: 'request-failed', message: res.json?.message || `HTTP ${res.status}`, hits: [], total: 0 };
@@ -482,12 +613,12 @@ Resources:
                 if (hits.length >= total || !pageHits.length) break;
                 await sleep(cfg.throttleMs);
               }
-          
+
               const entry = { at: Date.now(), query, status, total, hits: hits.map(annotate), error: null };
               cache.set(key, entry);
               return entry;
             }
-          
+
             return {
               cfg,
               cache,
@@ -495,6 +626,7 @@ Resources:
               lookup,
               profile,
               matches,
+              refresh: refreshCookie,
               get authMode() { return authMode; },
               async verify(auth = defaultAuth()) {
                 if (!auth.cookie && !auth.explicitAuth) return { ok: false, reason: 'no-cookie', userCookie: auth.supplied };
@@ -524,6 +656,7 @@ Resources:
                 return {
                   cookieSet: !!cfg.cookie,
                   accessTokenFound: !!cfg.accessToken,
+                  refreshTokenFound: hasRefreshToken(),
                   authMode,
                   states: cfg.states,
                   lat: cfg.lat,
@@ -546,7 +679,7 @@ Resources:
               },
             };
           }
-          
+
           // One router shared by the HTTP server and the Lambda adapter.
           function createRouter(engine, { html = '', token = '', origin = '*' } = {}) {
             const cors = {
@@ -559,28 +692,28 @@ Resources:
               headers: { ...cors, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra },
               body: JSON.stringify(body),
             });
-          
+
             return async function route(method, pathname, params = {}, bodyText = '', headers = {}) {
               if (method === 'OPTIONS') return { statusCode: 204, headers: cors, body: '' };
-          
+
               if (method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
                 if (!html) return json(404, { error: 'page-not-bundled' });
                 return { statusCode: 200, headers: { ...cors, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, body: html };
               }
-          
+
               if (pathname.startsWith('/api/') && token) {
                 const sent = headers['x-dupr-token'] || headers['X-Dupr-Token'] || '';
                 if (sent !== token) {
                   return json(401, { error: 'bad-token', message: 'Missing or wrong x-dupr-token header' });
                 }
               }
-          
+
               // A caller may send their own DUPR cookie for this request; otherwise the configured default is used.
               const auth = engine.authFrom(headers['x-dupr-cookie'] || headers['X-Dupr-Cookie'] || '');
-          
+
               if (method === 'GET' && pathname === '/api/status') return json(200, { ...engine.status(), userCookie: auth.supplied });
               if (method === 'GET' && pathname === '/api/verify') return json(200, await engine.verify(auth));
-          
+
               const matchHistoryRoute = /^\/api\/player\/([^/]+)\/matches$/.exec(pathname);
               if (method === 'GET' && matchHistoryRoute) {
                 const duprId = decodeURIComponent(matchHistoryRoute[1]);
@@ -595,7 +728,7 @@ Resources:
                   return json(502, { error: 'request-failed', message: e.message });
                 }
               }
-          
+
               const playerRoute = /^\/api\/player\/([^/]+)$/.exec(pathname);
               if (method === 'GET' && playerRoute) {
                 const duprId = decodeURIComponent(playerRoute[1]);
@@ -607,7 +740,7 @@ Resources:
                   return json(502, { error: 'request-failed', message: e.message });
                 }
               }
-          
+
               if (method === 'GET' && pathname === '/api/search') {
                 const q = String(params.q || '').trim();
                 if (!q) return json(400, { error: 'missing q' });
@@ -617,7 +750,7 @@ Resources:
                   return json(502, { error: 'request-failed', message: e.message });
                 }
               }
-          
+
               if (method === 'POST' && pathname === '/api/bulk') {
                 let body;
                 try {
@@ -633,7 +766,7 @@ Resources:
                   return json(502, { error: 'request-failed', message: e.message });
                 }
               }
-          
+
               return json(404, { error: 'not found' });
             };
           }
@@ -642,20 +775,76 @@ Resources:
           //
           // CloudFormation deploys the build produced by build-template.mjs, which concatenates app.mjs +
           // this file into one CommonJS source. The lookup page is hosted separately; this adapter only
-          // serves the API routes.
-          // One engine (and cache) per warm container.
-          let router = null;
-          function getRouter() {
-            if (!router) {
-              router = createRouter(createEngine(), {
-                token: process.env.DUPR_API_TOKEN || '',
-                origin: process.env.ALLOWED_ORIGIN || '*',
-              });
+          // serves the API routes.
+
+          // The Node runtimes ship the AWS SDK, so this stays a require (the bundler strips ESM imports).
+          const { SSMClient, GetParameterCommand, PutParameterCommand } = require('@aws-sdk/client-ssm');
+
+          const COOKIE_PARAM = (process.env.DUPR_COOKIE_PARAM || '').trim();
+          const ssm = new SSMClient({});
+
+          // The cookie (__Host-dupr_at + __Host-dupr_rt) lives in an SSM SecureString so a refreshed
+          // session survives cold starts. When the parameter is missing we fall back to DUPR_COOKIE.
+          async function readCookie() {
+            if (!COOKIE_PARAM) return '';
+            try {
+              const out = await ssm.send(new GetParameterCommand({ Name: COOKIE_PARAM, WithDecryption: true }));
+              return out.Parameter?.Value || '';
+            } catch (e) {
+              console.error(`cookie parameter ${COOKIE_PARAM} read failed: ${e.message}`);
+              return '';
             }
-            return router;
           }
-          
+
+          async function loadCookie() {
+            const value = await readCookie();
+            if (value) process.env.DUPR_COOKIE = value;
+          }
+
+          async function persistCookie(value) {
+            if (!COOKIE_PARAM) return;
+            await ssm.send(new PutParameterCommand({
+              Name: COOKIE_PARAM,
+              Value: value,
+              Type: 'SecureString',
+              Overwrite: true,
+            }));
+          }
+
+          // One engine (and cache) per warm container.
+          let engine = null;
+          let routerPromise = null;
+
+          function getRouter() {
+            if (!routerPromise) {
+              routerPromise = (async () => {
+                await loadCookie();
+                engine = createEngine(process.env, { persistCookie, reloadCookie: readCookie });
+                return createRouter(engine, {
+                  token: process.env.DUPR_API_TOKEN || '',
+                  origin: process.env.ALLOWED_ORIGIN || '*',
+                });
+              })();
+              // A failed cold start must not poison the container: forget it so the next invocation retries.
+              routerPromise.catch(() => { routerPromise = null; });
+            }
+            return routerPromise;
+          }
+
           const handler = async (event = {}) => {
+            const router = await getRouter();
+
+            // EventBridge keep-alive: {"action":"refresh"} rotates the cookie without a user request.
+            if (event.action === 'refresh') {
+              const cookie = await engine.refresh();
+              console.log(`cookie refresh ${cookie ? 'rotated the stored session' : 'did not rotate (no refresh token, or DUPR refused)'}`);
+              return {
+                statusCode: cookie ? 200 : 502,
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ refreshed: !!cookie }),
+              };
+            }
+
             const method = event.requestContext?.http?.method || event.httpMethod || 'GET';
             const rawPath = event.rawPath || event.path || '/';
             const pathname = rawPath.replace(/\/+$/, '') || '/';
@@ -663,13 +852,35 @@ Resources:
             const headers = event.headers || {};
             let body = event.body || '';
             if (event.isBase64Encoded && body) body = Buffer.from(body, 'base64').toString('utf8');
-          
-            return getRouter()(method, pathname, query, body, headers);
+
+            return router(method, pathname, query, body, headers);
           };
 
           exports.handler = handler;
 
     DependsOn: FunctionLogGroup
+
+  CookieRefreshRule:
+    Type: AWS::Events::Rule
+    Condition: HasRefreshSchedule
+    Properties:
+      Name: !Sub '${AWS::StackName}-dupr-cookie-refresh'
+      Description: Renew the stored DUPR session cookie on a schedule
+      ScheduleExpression: !Ref RefreshSchedule
+      State: ENABLED
+      Targets:
+        - Id: dupr-cookie-refresh
+          Arn: !GetAtt LookupFunction.Arn
+          Input: '{"action":"refresh"}'
+
+  CookieRefreshPermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasRefreshSchedule
+    Properties:
+      FunctionName: !Ref LookupFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt CookieRefreshRule.Arn
 
   FunctionUrl:
     Type: AWS::Lambda::Url
@@ -723,3 +934,4 @@ Outputs:
 
 Conditions:
   TokenSet: !Not [!Equals [!Ref ApiToken, '']]
+  HasRefreshSchedule: !Not [!Equals [!Ref RefreshSchedule, '']]

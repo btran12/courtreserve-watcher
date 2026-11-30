@@ -13,6 +13,7 @@
 //
 // Re-run after editing app.mjs or lambda.mjs:  npm run dupr:template
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +23,7 @@ const OUT_FUNCTION_URL = path.join(ROOT, 'aws', 'dupr-template.yaml');
 const OUT_API_GATEWAY = path.join(ROOT, 'aws', 'dupr-apigw-template.yaml');
 
 const stripModuleSyntax = (src) => src
+  .replace(/\r\n/g, '\n')                   // sources arrive with the platform's line endings
   .replace(/^\s*import[^\n]*\n/gm, '')      // no imports in the bundle
   .replace(/^export\s+/gm, '')             // drop export keywords
   .replace(/\bexport const handler\b/, 'const handler');
@@ -45,17 +47,34 @@ const indent = (text, spaces) => text.split('\n').map((line) => (line ? ' '.repe
 
 // ── shared pieces ────────────────────────────────────────────────────────────
 
-const parameters = ({ maxPages = 3, timeout = 60, cookieOptional = false, timeoutNote = '' }) => `Parameters:
+const parameters = ({ maxPages = 3, timeout = 60, cookieNote = '', timeoutNote = '' }) => `Parameters:
   DuprCookie:
     Type: String
     NoEcho: true
-${cookieOptional ? "    Default: ''\n" : '    MinLength: 20\n'}    Description: >-
+    Default: ''
+    Description: >-
       DUPR session cookie line from dashboard.dupr.com DevTools, e.g.
       "__Host-dupr_at=eyJ...; __Host-dupr_rt=eyJ..." (a bare JWT also works).
-${cookieOptional
-    ? `      Optional here: leave it empty and every visitor supplies their own cookie through the
-      page ("My cookie"). When set, it is the default for anyone who does not.`
-    : `      This is the default session; visitors can still paste their own cookie in the page.`}
+      Optional fallback: the cookie normally lives in the CookieParam SSM parameter, which the
+      function reads and renews on its own. This value is used when that parameter is empty.
+${cookieNote}
+  CookieParam:
+    Type: String
+    Default: /free-dupr/dupr-cookie
+    Description: >-
+      Absolute SSM parameter path, starting with "/", holding the DUPR cookie
+      (__Host-dupr_at and __Host-dupr_rt) as a SecureString. The function reads it at cold
+      start, renews it through POST /auth/v2.0/refresh when DUPR answers 401/403, and writes
+      the rotated cookie back. Leave empty to use only DuprCookie.
+
+  RefreshSchedule:
+    Type: String
+    Default: ''
+    Description: >-
+      Optional EventBridge schedule that renews the stored cookie while the API is idle, e.g.
+      rate(1 day), rate(10 days) or cron(0 12 * * ? *). Use the plural unit when the value is
+      not 1. Each run invokes the function with {"action":"refresh"} and rotates the cookie, so
+      it never goes stale. Leave empty to renew only when a request is rejected.
 
   ApiToken:
     Type: String
@@ -132,6 +151,25 @@ const coreResources = `  FunctionLogGroup:
             Action: sts:AssumeRole
       ManagedPolicyArns:
         - !Sub 'arn:\${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole'
+      Policies:
+        - PolicyName: dupr-cookie-param
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:PutParameter
+                Resource: !Sub 'arn:\${AWS::Partition}:ssm:\${AWS::Region}:\${AWS::AccountId}:parameter\${CookieParam}'
+              - Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:Encrypt
+                  - kms:GenerateDataKey
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    'kms:ViaService': !Sub 'ssm.\${AWS::Region}.amazonaws.com'
 
   LookupFunction:
     Type: AWS::Lambda::Function
@@ -148,6 +186,7 @@ const coreResources = `  FunctionLogGroup:
       Environment:
         Variables:
           DUPR_COOKIE: !Ref DuprCookie
+          DUPR_COOKIE_PARAM: !Ref CookieParam
           DUPR_API_TOKEN: !Ref ApiToken
           DUPR_STATES: !Ref States
           DUPR_LAT: !Ref SearchLat
@@ -160,6 +199,28 @@ const coreResources = `  FunctionLogGroup:
         ZipFile: |
 ${indent(code, 10)}
     DependsOn: FunctionLogGroup
+
+  CookieRefreshRule:
+    Type: AWS::Events::Rule
+    Condition: HasRefreshSchedule
+    Properties:
+      Name: !Sub '\${AWS::StackName}-dupr-cookie-refresh'
+      Description: Renew the stored DUPR session cookie on a schedule
+      ScheduleExpression: !Ref RefreshSchedule
+      State: ENABLED
+      Targets:
+        - Id: dupr-cookie-refresh
+          Arn: !GetAtt LookupFunction.Arn
+          Input: '{"action":"refresh"}'
+
+  CookieRefreshPermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasRefreshSchedule
+    Properties:
+      FunctionName: !Ref LookupFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt CookieRefreshRule.Arn
 `;
 
 // ── target A: Lambda Function URL ────────────────────────────────────────────
@@ -277,6 +338,7 @@ const outputs = ({ baseOutput, baseDescription, baseValue, subPrefix }) => `Outp
 
 Conditions:
   TokenSet: !Not [!Equals [!Ref ApiToken, '']]
+  HasRefreshSchedule: !Not [!Equals [!Ref RefreshSchedule, '']]
 `;
 
 // ── assembly ─────────────────────────────────────────────────────────────────
@@ -299,7 +361,8 @@ const functionUrlTemplate = build({
   description: `  DUPR lookup API for the CourtReserve watcher - one Lambda function behind a public
   Function URL exposing the /api/search, /api/bulk, /api/status and /api/verify endpoints.
   The lookup page is hosted separately and points at the FunctionUrl output. The DUPR session
-  cookie is supplied as a stack parameter.`,
+  cookie lives in an SSM SecureString parameter and renews itself; visitors can still bring
+  their own cookie.`,
   params: { maxPages: 3, timeout: 60 },
   resources: functionUrlResources,
   out: {
@@ -317,7 +380,8 @@ const apiGatewayTemplate = build({
   params: {
     maxPages: 2,
     timeout: 29,
-    cookieOptional: true,
+    cookieNote: `      Optional here: with no cookie at all every visitor supplies their own through the
+      page ("My cookie"). When one is set, it is the default for anyone who does not.`,
     timeoutNote: ' API Gateway cuts the request off at 30 s, so 29 is the practical maximum.',
   },
   resources: apiGatewayResources,
@@ -329,11 +393,15 @@ const apiGatewayTemplate = build({
   },
 });
 
+// Sources are read with the platform's line endings and the joined template mixes its own; write
+// one consistent ending per platform so regenerating does not rewrite every line.
+const normalizeEol = (text) => text.replace(/\r\n/g, '\n').replace(/\n/g, os.EOL);
+
 for (const [file, template] of [
   [OUT_FUNCTION_URL, functionUrlTemplate],
   [OUT_API_GATEWAY, apiGatewayTemplate],
 ]) {
-  fs.writeFileSync(file, template);
+  fs.writeFileSync(file, normalizeEol(template));
   const size = (fs.statSync(file).size / 1024).toFixed(1);
   console.log(`wrote ${path.relative(ROOT, file)} (${size} KB, inline code ${(code.length / 1024).toFixed(1)} KB)`);
 }

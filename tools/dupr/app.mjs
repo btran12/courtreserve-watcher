@@ -11,6 +11,7 @@ const API_PLAYER = (id) => `${BASE}/player/v1.0/${encodeURIComponent(id)}`;
 // /match/v1.0/history/unauthenticated route is retired, and the /admin/... replacement needs
 // admin access, so this is the route that works with a normal DUPR session.
 const API_MATCHES = (id) => `${BASE}/player/v1.0/${encodeURIComponent(id)}/history`;
+const REFRESH_URL = `${BASE}/auth/v2.0/refresh`;
 const matchBody = (offset, limit) => JSON.stringify({
   filters: { eventFormat: null },
   limit,
@@ -65,6 +66,24 @@ export function annotate(hit) {
 }
 
 const playerNameOf = (p) => p?.fullName || p?.fullname || '';
+
+// Merge Set-Cookie response headers into a "name=value; name=value" cookie string. An empty
+// value is how a server clears a cookie, so it removes the pair instead of storing "name=".
+export function mergeSetCookies(cookie, setCookies = []) {
+  const jar = new Map();
+  const put = (pair) => {
+    const text = String(pair || '').trim();
+    const i = text.indexOf('=');
+    if (i <= 0) return;
+    const name = text.slice(0, i).trim();
+    const value = text.slice(i + 1).trim();
+    if (value) jar.set(name, value);
+    else jar.delete(name);
+  };
+  String(cookie || '').split(';').forEach(put);
+  for (const header of setCookies) put(String(header).split(';')[0]);
+  return [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
+}
 
 // Turn one raw DUPR match into something the page can render without knowing DUPR's schema.
 export function annotateMatch(match, userId, playerName = '') {
@@ -135,9 +154,11 @@ export function annotateMatch(match, userId, playerName = '') {
   };
 }
 
-export function createEngine(env = process.env) {
+export function createEngine(env = process.env, options = {}) {
   const cookie = normalizeCookie(env.DUPR_COOKIE || '');
   const accessToken = (/(?:^|;\s*)__Host-dupr_at=([^;]+)/.exec(cookie) || [])[1] || '';
+  const persistCookie = typeof options.persistCookie === 'function' ? options.persistCookie : null;
+  const reloadCookie = typeof options.reloadCookie === 'function' ? options.reloadCookie : null;
   const cfg = {
     cookie,
     accessToken,
@@ -176,6 +197,66 @@ export function createEngine(env = process.env) {
     'x-dupr-client-capabilities': 'totp,webauthn',
   };
 
+  // The configured session carries __Host-dupr_rt, so it can mint a new access token when
+  // DUPR answers 401/403. Refreshes are single-flight and briefly backed off after a failure.
+  const hasRefreshToken = () => /(?:^|;\s*)__Host-dupr_rt=/.test(cfg.cookie || '');
+  let refreshing = null;
+  let refreshFailedAt = 0;
+
+  async function refreshCookie() {
+    if (!hasRefreshToken()) return null;
+    if (refreshing) return refreshing;
+    if (Date.now() - refreshFailedAt < 60_000) return null;
+
+    refreshing = (async () => {
+      try {
+        const res = await fetch(REFRESH_URL, {
+          method: 'POST',
+          headers: { ...baseHeaders, cookie: cfg.cookie },
+        });
+        let json = null;
+        try { json = await res.json(); } catch { /* an empty body is normal */ }
+        if (res.status !== 200) {
+          // Another warm container may have rotated the refresh token first; pick up its
+          // cookie and let the caller retry with that instead of failing the request.
+          if (reloadCookie) {
+            const latest = await reloadCookie();
+            if (latest && latest !== cfg.cookie) {
+              cfg.cookie = latest;
+              cfg.accessToken = cookieAccessToken(latest);
+              refreshFailedAt = 0;
+              return latest;
+            }
+          }
+          refreshFailedAt = Date.now();
+          return null;
+        }
+
+        const setCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+        let next = mergeSetCookies(cfg.cookie, setCookies);
+        // Defensive: some deployments answer with the tokens in the body instead.
+        if (json?.accessToken) next = mergeSetCookies(next, [`__Host-dupr_at=${json.accessToken}`]);
+        if (json?.refreshToken) next = mergeSetCookies(next, [`__Host-dupr_rt=${json.refreshToken}`]);
+        if (!next || next === cfg.cookie) return null;
+
+        cfg.cookie = next;
+        cfg.accessToken = cookieAccessToken(next);
+        refreshFailedAt = 0;
+        if (persistCookie) {
+          try { await persistCookie(next); } catch (e) { console.error('persist cookie failed:', e.message); }
+        }
+        return next;
+      } catch {
+        refreshFailedAt = Date.now();
+        return null;
+      } finally {
+        refreshing = null;
+      }
+    })();
+
+    return refreshing;
+  }
+
   async function callApi(url, { method = 'GET', body, headers: extraHeaders = {} } = {}, auth, mode = authMode) {
     const useHeader = mode === 'header';
     const authHeaders = useHeader
@@ -197,12 +278,25 @@ export function createEngine(env = process.env) {
     return { status: res.status, json, text, mode };
   }
 
-  // Cookie first; if DUPR rejects it, retry once with the access token as a bearer header.
+  // Cookie first; if DUPR rejects it, try a refresh (configured session only), then the
+  // access token as a bearer header.
   async function callWithAuth(url, opts, auth) {
-    const first = await callApi(url, opts, auth);
+    // A refresh replaces cfg.cookie, so a snapshot taken earlier in the same request can be
+    // stale; re-read the configured session unless the caller supplied their own cookie.
+    const current = auth.supplied ? auth : defaultAuth();
+    const first = await callApi(url, opts, current);
     if (first.status !== 401 && first.status !== 403) return first;
-    if (authMode !== 'cookie' || (!auth.accessToken && !auth.explicitAuth)) return first;
-    const second = await callApi(url, opts, auth, 'header');
+
+    if (!current.supplied && hasRefreshToken()) {
+      const fresh = await refreshCookie();
+      if (fresh) {
+        const retry = await callApi(url, opts, defaultAuth());
+        if (retry.status !== 401 && retry.status !== 403) return retry;
+      }
+    }
+
+    if (authMode !== 'cookie' || (!current.accessToken && !current.explicitAuth)) return first;
+    const second = await callApi(url, opts, current, 'header');
     if (second.status === 200) { authMode = 'header'; return second; }
     return first;
   }
@@ -230,19 +324,28 @@ export function createEngine(env = process.env) {
     return json.message || errors || json.error || null;
   };
 
+  // One hint per reason the configured session can be rejected: nothing stored, a stored
+  // cookie without a refresh token, and a refresh that DUPR refused (session really over).
+  const rejectedHint = (auth) => {
+    if (auth.supplied) {
+      return 'The cookie you supplied was rejected — it is probably expired; copy a fresh __Host-dupr_at from dashboard.dupr.com.';
+    }
+    if (!cfg.cookie && !cfg.explicitAuth) {
+      return 'Copy the __Host-dupr_at cookie (api.dupr.com) into the DUPR_COOKIE setting.';
+    }
+    if (hasRefreshToken()) {
+      return 'The stored session was rejected and could not be renewed — log in at dashboard.dupr.com and store a fresh cookie.';
+    }
+    return 'The __Host-dupr_at access token was rejected — it has probably expired; copy a fresh cookie, including __Host-dupr_rt so it can renew itself.';
+  };
+
   const failure = (res, auth) => {
     const rejected = res.status === 401 || res.status === 403;
     return {
       status: res.status,
       error: rejected ? 'cookie-rejected' : 'request-failed',
       message: failureMessage(res.json) || `HTTP ${res.status}`,
-      hint: rejected
-        ? (auth.supplied
-          ? 'The cookie you supplied was rejected — it is probably expired; copy a fresh __Host-dupr_at from dashboard.dupr.com.'
-          : (auth.accessToken
-            ? 'The __Host-dupr_at access token was sent but rejected — it has probably expired; copy a fresh cookie.'
-            : 'Copy the __Host-dupr_at cookie (api.dupr.com) into the DUPR_COOKIE setting.'))
-        : undefined,
+      hint: rejected ? rejectedHint(auth) : undefined,
     };
   };
 
@@ -340,19 +443,7 @@ export function createEngine(env = process.env) {
       const res = await searchWithAuth(query, page * PAGE_SIZE, auth);
       status = res.status;
       if (res.status === 401 || res.status === 403) {
-        return {
-          query,
-          status,
-          error: 'cookie-rejected',
-          message: res.json?.message || 'DUPR rejected the session cookie',
-          hint: auth.supplied
-            ? 'The cookie you supplied was rejected — it is probably expired; copy a fresh __Host-dupr_at from dashboard.dupr.com.'
-            : (auth.accessToken
-              ? 'The __Host-dupr_at access token was sent but rejected — it has probably expired; copy a fresh cookie.'
-              : 'Copy the __Host-dupr_at cookie (api.dupr.com) into the DUPR_COOKIE setting.'),
-          hits: [],
-          total: 0,
-        };
+        return { query, hits: [], total: 0, ...failure(res, auth) };
       }
       if (res.status !== 200 || !res.json) {
         return { query, status, error: 'request-failed', message: res.json?.message || `HTTP ${res.status}`, hits: [], total: 0 };
@@ -376,6 +467,7 @@ export function createEngine(env = process.env) {
     lookup,
     profile,
     matches,
+    refresh: refreshCookie,
     get authMode() { return authMode; },
     async verify(auth = defaultAuth()) {
       if (!auth.cookie && !auth.explicitAuth) return { ok: false, reason: 'no-cookie', userCookie: auth.supplied };
@@ -405,6 +497,7 @@ export function createEngine(env = process.env) {
       return {
         cookieSet: !!cfg.cookie,
         accessTokenFound: !!cfg.accessToken,
+        refreshTokenFound: hasRefreshToken(),
         authMode,
         states: cfg.states,
         lat: cfg.lat,
