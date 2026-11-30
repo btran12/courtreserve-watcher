@@ -396,6 +396,11 @@
   .link-badge.team-3 { background: #9a5b00; }
   .link-badge.team-4 { background: #7c3aed; }
   .link-badge.pending { background: none; border: 1px dashed var(--navy-60); color: var(--navy-60); }
+  .team-avg-chip {
+    display: inline-block; margin-right: 5px; padding: 0 4px; border-radius: 4px;
+    background: var(--navy-05); color: var(--navy-60);
+    font-size: .62rem; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .01em;
+  }
   .rt-name { display: flex; align-items: center; gap: 9px; min-width: 0; }
   .rt-avatar { width: 28px; height: 28px; font-size: .66rem; }
   .rt-name-btn {
@@ -1466,6 +1471,14 @@ function linkPlayer(id) {
   research.anchor = id;
 }
 
+// Average doubles rating of a linked team, or null when either player has no doubles rating.
+function teamAverage(ids, picks) {
+  const rated = ids
+    .map((id) => picks.find((p) => p.hit.id === id)?.hit.doubles)
+    .filter((value) => value != null);
+  return rated.length === 2 ? (rated[0] + rated[1]) / 2 : null;
+}
+
 // Every linked team, strongest numbers attached: the first click of a new team is the anchor.
 function teamPanelHtml(picks) {
   const nameOf = (id) => picks.find((p) => p.hit.id === id)?.hit;
@@ -1520,11 +1533,14 @@ function renderResearch() {
     const linkIndex = team ? research.pairs.findIndex((teamIds) => teamIds.includes(hit.id)) : -1;
     const linked = linkIndex >= 0;
     const pending = team && research.anchor === hit.id;
-    const badge = pending
-      ? '<span class="link-badge pending" title="Waiting for a partner">+</span>'
-      : linked
-        ? `<span class="link-badge team-${(linkIndex % 4) + 1}" title="Team ${linkIndex + 1}">${linkIndex + 1}</span>`
-        : '';
+    let badge = '';
+    if (pending) {
+      badge = '<span class="link-badge pending" title="Waiting for a partner">+</span>';
+    } else if (linked) {
+      const avg = teamAverage(research.pairs[linkIndex], picks);
+      badge = `<span class="link-badge team-${(linkIndex % 4) + 1}" title="Team ${linkIndex + 1}">${linkIndex + 1}</span>`
+        + (avg == null ? '' : `<span class="team-avg-chip" title="Team ${linkIndex + 1} average doubles rating ${avg.toFixed(3)}">avg ${avg.toFixed(3)}</span>`);
+    }
     const meta = [hit.id, hit.address].filter(Boolean).join(' · ');
     const picker = p.hits.length > 1
       ? `<span class="rt-alt" title="This name has ${p.hits.length} profiles — pick the right one">

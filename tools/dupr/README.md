@@ -233,11 +233,12 @@ Styled after the DUPR dashboard (navy `#05155E`, accent `#3A79E0`, white cards, 
   a player on four or more straight losses shows water instead of fire, however lopsided their earlier
   wins were. Hovering the icons shows the exact numbers behind the count.
 - **Link players** (research only) — click one row to start a team, then click a second to link the two:
-  both rows get a numbered badge in the team's colour and the card above the table lists every team
-  with its **combined doubles rating** (the sum, with the average alongside). Keep clicking pairs to
-  build as many teams as you need; each one is numbered and removed individually (×), or all at once
-  with **Clear all**. Clicking a linked row unlinks that team, clicking the pending row cancels it, and
-  the name still opens the profile. Handy for league caps and picking a doubles pairing.
+  both rows get a numbered badge in the team's colour, with the team's **average doubles rating** right
+  after it, and the card above the table lists every team with its **combined doubles rating** (the sum,
+  with the average alongside). Keep clicking pairs to build as many teams as you need; each one is
+  numbered and removed individually (×), or all at once with **Clear all**. Clicking a linked row
+  unlinks that team, clicking the pending row cancels it, and the name still opens the profile. Handy
+  for league caps and picking a doubles pairing.
 - **Location filter** — matched against the address text DUPR returns for each profile
   (`shortAddress`, e.g. `Granby, CT, US`), not against any geocoding or radius. Format:
   - comma-separated tokens, any match passes (`CT, MA`);
