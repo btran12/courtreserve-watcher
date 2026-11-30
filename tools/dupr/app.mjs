@@ -86,8 +86,6 @@ export function annotateMatch(match, userId, playerName = '') {
     ? (singles ? pre.matchSingleRatingImpactPlayer1 : pre.matchDoubleRatingImpactPlayer1)
     : (singles ? pre.matchSingleRatingImpactPlayer2 : pre.matchDoubleRatingImpactPlayer2);
 
-  const partner = playerTeam ? (meIsPlayer1 ? playerTeam.player2 : playerTeam.player1) : null;
-  const opponents = opponentTeam ? [opponentTeam.player1, opponentTeam.player2].filter(Boolean) : [];
   const games = [];
   for (let i = 1; i <= 5; i += 1) {
     const you = playerTeam?.[`game${i}`];
@@ -97,6 +95,31 @@ export function annotateMatch(match, userId, playerName = '') {
   }
 
   const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  // Each team carries its own preMatchRatingAndImpact, so every player's rating for this
+  // match is already in the payload. Fall back to the player object's current rating.
+  const ratingOf = (team, which) => {
+    const t = team?.preMatchRatingAndImpact || {};
+    return num(which === 1
+      ? (singles ? t.preMatchSingleRatingPlayer1 : t.preMatchDoubleRatingPlayer1)
+      : (singles ? t.preMatchSingleRatingPlayer2 : t.preMatchDoubleRatingPlayer2));
+  };
+  const playerEntry = (p, team, which) => {
+    if (!p) return null;
+    const preRating = ratingOf(team, which);
+    const current = p.ratings || {};
+    return {
+      name: playerNameOf(p),
+      image: p.imageUrl || null,
+      rating: preRating ?? num(singles ? current.singles : current.doubles),
+    };
+  };
+
+  const partner = playerTeam ? (meIsPlayer1 ? playerTeam.player2 : playerTeam.player1) : null;
+  const partnerEntry = partner ? playerEntry(partner, playerTeam, meIsPlayer1 ? 2 : 1) : null;
+  const opponents = [1, 2]
+    .map((which) => playerEntry(which === 1 ? opponentTeam?.player1 : opponentTeam?.player2, opponentTeam, which))
+    .filter(Boolean);
+
   return {
     id: match.matchId ?? match.id,
     date: match.eventDate || match.matchDate || null,
@@ -104,8 +127,8 @@ export function annotateMatch(match, userId, playerName = '') {
     format: match.eventFormat || null,
     matchPlayType: match.matchPlayType || null,
     won: playerTeam ? !!playerTeam.winner : null,
-    partner: partner ? { name: playerNameOf(partner), image: partner.imageUrl || null } : null,
-    opponents: opponents.map((p) => ({ name: playerNameOf(p), image: p.imageUrl || null })),
+    partner: partnerEntry,
+    opponents,
     games,
     before: num(beforeRaw),
     impact: num(impactRaw),
