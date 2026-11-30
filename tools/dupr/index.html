@@ -72,14 +72,10 @@
   h1 { font-size: 1.05rem; margin: 0; font-weight: 700; letter-spacing: -.01em; }
   h1 span { display: block; font-size: .74rem; font-weight: 500; color: var(--navy-60); letter-spacing: 0; }
   .spacer { flex: 1; }
-  .pill {
-    display: inline-flex; align-items: center; gap: 6px; border-radius: 999px;
-    padding: 5px 11px; font-size: .74rem; font-weight: 600;
-    background: var(--navy-05); color: var(--navy-60);
+  .ghost.icon-round {
+    flex: 0 0 auto; width: 38px; height: 38px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
   }
-  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-  .pill.ok { background: var(--good-soft); color: var(--good); }
-  .pill.bad { background: var(--bad-soft); color: var(--bad); }
 
   /* ── controls ── */
   .card {
@@ -230,6 +226,16 @@
   .settings .field input { flex: 1; min-width: 0; width: auto; }
   .settings-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .settings-row .primary { height: 34px; }
+  .status-line {
+    margin: 0; font-size: .78rem; font-weight: 600; color: var(--navy-60);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .status-line::before {
+    content: ""; flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: currentColor;
+  }
+  .status-line.ok { color: var(--good); }
+  .status-line.bad { color: var(--bad); }
+  .status-line:empty { display: none; }
 
   /* ── player profile modal ── */
   .player-modal { width: min(680px, calc(100vw - 28px)); }
@@ -360,6 +366,79 @@
   }
   .row.selected .selected-mark { visibility: visible; }
 
+  /* ── research table ── */
+  .research-tools { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 0 2px 10px; }
+  .research-tools .hint { margin: 0; }
+  .table-wrap {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card); overflow: hidden;
+  }
+  .rtable { width: 100%; border-collapse: collapse; font-size: .82rem; }
+  .rtable th {
+    padding: 8px 10px; text-align: left; white-space: nowrap;
+    font-size: .64rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
+    color: var(--navy-60); border-bottom: 1px solid var(--line); background: var(--navy-05);
+  }
+  .rtable td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .rtable tr:last-child td { border-bottom: 0; }
+  .rtable tbody tr:hover { background: var(--navy-05); }
+  .rtable tbody tr { cursor: pointer; }
+  .rtable tr.sel { background: var(--accent-soft); }
+  .rtable .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rt-pick { width: 30px; padding-right: 0 !important; }
+  .rt-pick input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  .rt-name { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .rt-avatar { width: 28px; height: 28px; font-size: .66rem; }
+  .rt-name-btn {
+    border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--navy);
+    text-align: left; line-height: 1.25; cursor: pointer;
+  }
+  .rt-name-btn:hover { color: var(--accent); text-decoration: underline; }
+  .rt-sub { display: block; font-size: .7rem; font-weight: 500; color: var(--muted); margin-top: 1px; }
+  .rt-alt { display: block; margin-top: 3px; }
+  .rt-alt select {
+    max-width: 100%; padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--navy-05); color: var(--navy); font: inherit; font-size: .7rem; font-weight: 500;
+    cursor: pointer;
+  }
+  .rt-alt select:hover { background: var(--surface); }
+  .rt-alt select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .rt-num { font-weight: 600; }
+  .rt-num.none { color: var(--muted); font-weight: 500; }
+  .prov {
+    margin-left: 2px; padding: 0 2px; border-radius: 3px; vertical-align: super;
+    font-size: .56rem; font-weight: 700; background: var(--warn-soft); color: var(--warn);
+  }
+  .rel { font-size: .7rem; font-weight: 700; opacity: .9; }
+  .rel.tone-ok { color: var(--good); }
+  .rel.tone-mid { color: var(--warn); }
+  .rel.tone-low { color: var(--bad); }
+  .rec { font-weight: 700; }
+  .rec .w { color: var(--good); }
+  .rec .l { color: var(--bad); }
+  .rec.none { font-weight: 500; color: var(--muted); }
+  .rt-rec { display: inline-flex; align-items: center; gap: 6px; }
+  .streak { font-size: .64rem; font-weight: 700; letter-spacing: .02em; }
+  .streak.w { color: var(--good); }
+  .streak.l { color: var(--bad); }
+  .heat { display: inline-flex; align-items: center; gap: 1px; margin-left: 5px; vertical-align: -2px; }
+  .heat svg { display: block; }
+  .heat.hot { color: #f97316; }
+  .heat.cold { color: #38bdf8; }
+  .rt-team { margin: 0 0 12px; }
+  .team-card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card); padding: 12px 14px;
+  }
+  .team-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 8px; }
+  .team-head b { font-size: .9rem; }
+  .team-head small { font-size: .74rem; color: var(--muted); }
+  .team-list { display: grid; gap: 6px; }
+  .team-row { display: flex; align-items: baseline; gap: 10px; font-size: .82rem; }
+  .team-row .names { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .team-total { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .team-avg { font-size: .74rem; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 74px; text-align: right; }
+
   .empty-row { padding: 15px 16px; color: var(--muted); font-size: .84rem; }
   .banner { border-radius: 12px; padding: 11px 14px; font-size: .85rem; }
   .banner.err { background: var(--bad-soft); color: var(--bad); }
@@ -381,12 +460,9 @@
     }
     .wrap { gap: 14px; }
 
-    /* header: brand on its own line, status + settings underneath */
+    /* header: brand and the settings icon share one row */
     header { gap: 10px 8px; }
-    .brand { flex: 1 1 100%; }
-    header > .spacer { display: none; }
-    #cookiePill { flex: 1 1 auto; justify-content: center; min-height: 40px; cursor: pointer; }
-    #settingsBtn { flex: 0 0 auto; min-height: 40px; padding: 0 16px; }
+    #settingsBtn { width: 42px; height: 42px; }
 
     /* page menu moves to the bottom bar on phones */
     .nav-menu { display: none; }
@@ -492,6 +568,26 @@
     .selected-mark { display: none; }
     .row.selected { box-shadow: inset 3px 0 0 var(--accent); }
     .results-head { gap: 4px 10px; margin-bottom: 8px; }
+
+    /* the research table becomes one card per player */
+    .rtable thead { display: none; }
+    .rtable, .rtable tbody, .rtable tr, .rtable td { display: block; width: auto; }
+    .rtable tr {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px;
+      padding: 10px 12px; border-bottom: 1px solid var(--line);
+    }
+    .rtable tr:last-child { border-bottom: 0; }
+    .rtable td { border: 0; padding: 0; text-align: left; }
+    .rtable td.rt-pick { position: absolute; right: 12px; width: auto; }
+    .rtable tr { position: relative; }
+    .rtable td.rt-cell-name { grid-column: 1 / -1; padding-right: 32px; }
+    .rtable td.num::before {
+      content: attr(data-label); display: block;
+      font-size: .58rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--navy-60);
+    }
+    .rtable td.num { text-align: left; white-space: normal; }
+    .team-row { flex-wrap: wrap; }
+    .team-avg { min-width: 0; text-align: left; }
 
     /* modals become bottom sheets */
     dialog.modal {
@@ -641,14 +737,19 @@
       <h1>Free DUPR</h1>
     </div>
     <div class="spacer"></div>
-    <span class="pill" id="cookiePill">checking…</span>
-    <button class="ghost" id="settingsBtn" type="button" title="Cookie, API key and help">Settings</button>
+    <button class="ghost icon-round" id="settingsBtn" type="button" title="Settings" aria-label="Settings">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+      </svg>
+    </button>
   </header>
 
   <section class="card">
     <div class="segmented" role="group" aria-label="Search mode">
       <button type="button" id="modeSingle" aria-pressed="true">One name</button>
       <button type="button" id="modeMulti" aria-pressed="false">Multiple names</button>
+      <button type="button" id="modeResearch" aria-pressed="false">Research</button>
     </div>
 
     <div id="singlePane">
@@ -668,7 +769,7 @@
         <button class="primary" id="multiGo" type="button">Look up all</button>
         <button class="ghost" id="clearBtn" type="button">Clear</button>
       </div>
-      <p class="hint">One name per line. Ctrl/&#8984; + Enter runs the lookup.</p>
+      <p class="hint" id="multiHint">One name per line. Ctrl/&#8984; + Enter runs the lookup.</p>
     </div>
 
     <div class="filters">
@@ -725,6 +826,7 @@
         <input id="tokenField" type="text" placeholder="x-dupr-token (required)" autocomplete="off" spellcheck="false" />
       </span>
     </div>
+    <p class="status-line" id="cookieStatus" role="status" aria-live="polite"></p>
     <p class="hint">Kept in this browser only (<code>localStorage</code>). Your cookie is sent as
       <code>x-dupr-cookie</code> and used just for your requests — leave it empty to fall back to the cookie
       the server is configured with. The API key can also be supplied once in the URL:
@@ -815,11 +917,11 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const el = {
-  cookiePill: $('cookiePill'), verifyBtn: $('verifyBtn'), settingsBtn: $('settingsBtn'), settingsModal: $('settingsModal'),
+  cookieStatus: $('cookieStatus'), verifyBtn: $('verifyBtn'), settingsBtn: $('settingsBtn'), settingsModal: $('settingsModal'),
   playerModal: $('playerModal'), playerTitle: $('playerTitle'), playerBody: $('playerBody'), playerClose: $('playerClose'),
-  modeSingle: $('modeSingle'), modeMulti: $('modeMulti'),
+  modeSingle: $('modeSingle'), modeMulti: $('modeMulti'), modeResearch: $('modeResearch'),
   singlePane: $('singlePane'), multiPane: $('multiPane'), singleInput: $('singleInput'), singleGo: $('singleGo'),
-  names: $('names'), multiGo: $('multiGo'), clearBtn: $('clearBtn'), locInput: $('locInput'),
+  names: $('names'), multiGo: $('multiGo'), multiHint: $('multiHint'), clearBtn: $('clearBtn'), locInput: $('locInput'),
   sortRating: $('sortRating'), banner: $('banner'),
   cookieField: $('cookieField'), tokenField: $('tokenField'),
   settingsSave: $('settingsSave'), settingsClear: $('settingsClear'), settingsClose: $('settingsClose'),
@@ -827,13 +929,22 @@ const el = {
   shareBtn: $('shareBtn'),
 };
 
+const savedMode = localStorage.getItem('dupr_mode');
 const store = {
-  mode: localStorage.getItem('dupr_mode') === 'multi' ? 'multi' : 'single',
+  mode: savedMode === 'multi' || savedMode === 'research' ? savedMode : 'single',
   entries: [],
   picks: {},
   hasCookie: false,
   // Set once a request carrying the saved API key comes back without a 401.
   apiKeyOk: false,
+};
+
+// Research mode: per-player match history (keyed by DUPR id) plus the team-pairing selection.
+const research = {
+  stats: new Map(), // duprId -> { state: 'loading'|'done'|'error', wins, losses, last, hasMore, message }
+  selected: new Set(),
+  pair: false,
+  seq: 0, // bumped per run so late responses from an old roster are dropped
 };
 
 const playerState = {
@@ -881,6 +992,7 @@ const myCookie = () => localStorage.getItem('dupr_cookie') || '';
 // The search on screen lives in the address bar, so copying the link replays it:
 //   ?q=Jane+Doe                 one name
 //   ?names=Jane+Doe%0AJohn+…    roster (newline separated)
+//   ?mode=research  &pair=1     roster as the research table, team pairing on
 //   ?loc=CT,+MA  &sort=1  &player=<duprId>
 // Pages opened from disk (file://) cannot call history.replaceState(), so there the
 // same query string is kept in the hash instead; both places are read back on load.
@@ -901,12 +1013,14 @@ function readUrlState() {
   const p = urlParams();
   const q = (p.get('q') || '').trim();
   const names = (p.get('names') || '').trim();
+  const wanted = (p.get('mode') || '').trim();
   return {
-    mode: names ? 'multi' : q ? 'single' : null,
+    mode: names ? (wanted === 'research' ? 'research' : 'multi') : q ? 'single' : null,
     q,
     names,
     loc: p.has('loc') ? p.get('loc') : null,
     sort: p.has('sort') ? urlFlag(p.get('sort')) : null,
+    pair: p.has('pair') ? urlFlag(p.get('pair')) : null,
     player: (p.get('player') || '').trim() || null,
   };
 }
@@ -928,11 +1042,12 @@ function writeUrl(p) {
 // Rewrite the link from what is on screen; `patch` forces extra keys ("" clears one).
 function syncUrl(patch = {}) {
   const p = urlParams();
+  const names = el.names.value.split(/\r?\n/).map((n) => n.trim()).filter(Boolean).join('\n');
   const state = {
     q: store.mode === 'single' ? el.singleInput.value.trim() : '',
-    names: store.mode === 'multi'
-      ? el.names.value.split(/\r?\n/).map((n) => n.trim()).filter(Boolean).join('\n')
-      : '',
+    names: store.mode === 'single' ? '' : names,
+    mode: store.mode === 'research' ? 'research' : '',
+    pair: store.mode === 'research' && research.pair ? '1' : '',
     loc: el.locInput.value.trim(),
     sort: el.sortRating.checked ? '1' : '',
     ...patch,
@@ -1015,7 +1130,7 @@ async function copyShareLink() {
 // ── transport ────────────────────────────────────────────────────────────────
 // The gateway occasionally answers 502/503/504 (cold start, throttling, a deploy in flight) and
 // mobile networks drop connections, so a single retry hides most blips. The timeout stops a hung
-// socket from leaving the status pill stuck on "checking…" forever.
+// socket from leaving the settings status line stuck on "testing…" forever.
 const API_TIMEOUT_MS = 25000;
 const STATUS_TIMEOUT_MS = 8000;
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
@@ -1159,6 +1274,7 @@ function rowHtml(entry, hit, tokens) {
 }
 
 function render() {
+  if (store.mode === 'research') { renderResearch(); return; }
   const tokens = locTokens();
   const single = store.mode === 'single';
 
@@ -1206,6 +1322,331 @@ function render() {
 
   el.results.innerHTML = blocks.join('') || '<div class="card empty-state"><strong>Nothing yet</strong>Search a name above, or switch to “Multiple names” to look up a roster.</div>';
   el.resultsPane.hidden = false;
+}
+
+// ── research table ───────────────────────────────────────────────────────────
+// One row per roster name: the best profile for that name, its ratings/reliability, and the
+// win-loss record of its last 10 decided matches (one extra request per player, throttled).
+const STAT_CONCURRENCY = 4;
+// Straight results that count as a hot streak (danger) or a slump (cold).
+const STREAK_LENGTH = 4;
+
+// The search hit for a DUPR id, across every entry of the current results.
+function findHit(id) {
+  for (const entry of store.entries) {
+    const hit = (entry.hits || []).find((h) => h.id === id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// The profile the table shows for a name: an explicit choice (the per-row picker stores it in
+// store.picks), else the first hit inside the location filter, else the first hit — flagged
+// "outside filter" when the filter matched nothing.
+function researchPicks() {
+  const tokens = locTokens();
+  const picks = [];
+  for (const entry of store.entries) {
+    const allHits = entry.hits || [];
+    let usable = allHits.filter((h) => matchesLocation(h, tokens));
+    if (el.sortRating.checked) usable = [...usable].sort((a, b) => (b.doubles ?? -1) - (a.doubles ?? -1));
+    if (!usable.length) usable = allHits;
+    const chosen = allHits.find((h) => h.id === store.picks[entry.query]);
+    const hit = chosen || usable[0];
+    if (!hit) continue;
+    picks.push({
+      entry,
+      hit,
+      hits: allHits,
+      outside: tokens.length > 0 && !matchesLocation(hit, tokens),
+    });
+  }
+  if (el.sortRating.checked) picks.sort((a, b) => (b.hit.doubles ?? -1) - (a.hit.doubles ?? -1));
+  return picks;
+}
+
+// One line per same-name profile, so the picker can be told apart at a glance.
+function profileOptionLabel(hit, tokens) {
+  const rating = hit.doubles == null ? 'NR' : hit.doubles.toFixed(3);
+  const where = hit.address || 'no address';
+  const outside = tokens.length > 0 && !matchesLocation(hit, tokens) ? ' · outside filter' : '';
+  return `${where} · ${rating}${outside}`;
+}
+
+const ratingCell = (value, reliability, provisional) => {
+  const shown = value == null
+    ? '<span class="rt-num none">NR</span>'
+    : `<span class="rt-num">${value.toFixed(3)}${provisional ? '<sup class="prov" title="Provisional rating">P</sup>' : ''}</span>`;
+  if (reliability == null) return shown;
+  const rel = Math.round(reliability);
+  const tone = rel >= 80 ? 'ok' : rel >= 50 ? 'mid' : 'low';
+  return `${shown} <span class="rel tone-${tone}" title="Reliability ${rel}/100">${rel}</span>`;
+};
+
+const recordCell = (s) => {
+  if (!s || s.state === 'loading') return '<span class="rec none" title="Loading the last 10 matches"><span class="spin"></span></span>';
+  if (s.state === 'error') return `<span class="rec none" title="${esc(s.message)}">—</span>`;
+  const total = s.wins + s.losses;
+  const streak = s.streak >= 3 && s.streakType
+    ? `<span class="streak ${s.streakType === 'W' ? 'w' : 'l'}" title="${s.streak} ${s.streakType === 'W' ? 'wins' : 'losses'} in a row">${s.streakType}${s.streak}</span>`
+    : '';
+  if (!total) return '<span class="rec none" title="No decided matches in the last 10">0–0</span>';
+  return `<span class="rt-rec"><span class="rec" title="${s.wins} wins · ${s.losses} losses in the last ${total} decided matches"><span class="w">${s.wins}</span>–<span class="l">${s.losses}</span></span>${streak}</span>`;
+};
+
+const ICON_FLAME = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.6 2c.5 3.3-1.3 4.7-2.7 6.1C8.4 9.7 7 11.1 7 13.7A5.5 5.5 0 0 0 12.5 19a5.5 5.5 0 0 0 5.5-5.4c0-2.3-1.1-4-2.3-5.3-.4 1-1.2 1.7-2 1.9.6-2.8 0-5.1-1.1-8.2z"></path></svg>`;
+const ICON_DROP = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.6c3.1 3.9 6.6 7.1 6.6 11.1a6.6 6.6 0 1 1-13.2 0c0-4 3.5-7.2 6.6-11.1z"></path></svg>`;
+
+// The numbers behind the icons, so the heat scale is never a black box.
+function formDetail(s) {
+  if (!s || s.state !== 'done') return '';
+  const bits = [];
+  if (s.streak >= 2 && s.streakType) bits.push(`${s.streak} ${s.streakType === 'W' ? 'wins' : 'losses'} in a row`);
+  if (s.crush) bits.push(`${s.crush} game${s.crush === 1 ? '' : 's'} won 11-2 or better`);
+  if (s.strong) bits.push(`${s.strong} game${s.strong === 1 ? '' : 's'} won 11-5 or better`);
+  if (s.dominant) bits.push(`${s.dominant} win${s.dominant === 1 ? '' : 's'} with every game by 6+`);
+  if (s.demolished) bits.push(`${s.demolished} game${s.demolished === 1 ? '' : 's'} lost 2-11 or worse`);
+  if (s.margin != null) bits.push(`average margin ${s.margin >= 0 ? '+' : ''}${s.margin.toFixed(1)} per game`);
+  bits.push(`${s.wins}–${s.losses} in the last 10`);
+  const verdict = s.flames ? `Danger ${s.flames}/3`
+    : s.drops ? `Cold ${s.drops}/3`
+      : 'No blowout pattern';
+  return `${verdict} — ${bits.join(' · ')}`;
+}
+
+// Fire next to the name for a dangerous player (1-3 flames), water for a cold one.
+function heatIcons(s) {
+  if (!s || s.state !== 'done' || (!s.flames && !s.drops)) return '';
+  const hot = s.flames > 0;
+  const count = hot ? s.flames : s.drops;
+  const icons = Array.from({ length: count }, () => (hot ? ICON_FLAME : ICON_DROP)).join('');
+  const label = hot ? `${count} of 3 danger` : `${count} of 3 cold`;
+  return `<span class="heat ${hot ? 'hot' : 'cold'}" role="img" aria-label="${label}" title="${esc(formDetail(s))}">${icons}</span>`;
+}
+
+// Combined doubles rating for every ticked pair, highest first.
+function teamPanelHtml(picks) {
+  const selected = picks.filter((p) => research.selected.has(p.hit.id));
+  if (selected.length < 2) {
+    return `<div class="rt-team"><div class="team-card">
+      <div class="team-head"><b>Team pairing</b><small>combined = sum of doubles ratings</small></div>
+      <p class="hint" style="margin:0">${selected.length
+        ? 'Tick one more player to see the pair.'
+        : 'Tick two or more players to compare their combined doubles rating.'}</p>
+    </div></div>`;
+  }
+  const rated = selected.filter((p) => p.hit.doubles != null);
+  const pairs = [];
+  for (let i = 0; i < rated.length; i += 1) {
+    for (let j = i + 1; j < rated.length; j += 1) {
+      pairs.push({ a: rated[i].hit, b: rated[j].hit, sum: rated[i].hit.doubles + rated[j].hit.doubles });
+    }
+  }
+  pairs.sort((x, y) => y.sum - x.sum);
+  const shown = pairs.slice(0, 12);
+  const unrated = selected.length - rated.length;
+  return `<div class="rt-team"><div class="team-card">
+    <div class="team-head"><b>${selected.length === 2 ? 'Combined doubles rating' : 'Team pairings'}</b>
+      <small>${selected.length === 2 ? 'sum of both doubles ratings, average alongside' : 'highest combined first'}</small></div>
+    <div class="team-list">${shown.length
+      ? shown.map((p) => `<div class="team-row">
+          <span class="names">${esc(p.a.name)} + ${esc(p.b.name)}</span>
+          <span class="team-total" title="Combined doubles rating">${p.sum.toFixed(3)}</span>
+          <span class="team-avg">avg ${(p.sum / 2).toFixed(3)}</span>
+        </div>`).join('')
+      : '<p class="hint" style="margin:0">None of the ticked players has a doubles rating.</p>'}</div>
+    ${pairs.length > shown.length ? `<p class="hint">Top ${shown.length} of ${pairs.length} pairs.</p>` : ''}
+    ${unrated ? `<p class="hint">${unrated} ticked player${unrated === 1 ? ' has' : 's have'} no doubles rating yet.</p>` : ''}
+  </div></div>`;
+}
+
+function renderResearch() {
+  const picks = researchPicks();
+  const tokens = locTokens();
+  const team = research.pair;
+
+  const rows = picks.map((p) => {
+    const hit = p.hit;
+    const s = research.stats.get(hit.id);
+    const selected = team && research.selected.has(hit.id);
+    const meta = [hit.id, hit.address].filter(Boolean).join(' · ');
+    const picker = p.hits.length > 1
+      ? `<span class="rt-alt" title="This name has ${p.hits.length} profiles — pick the right one">
+          <select data-query="${esc(p.entry.query)}" aria-label="${esc(`${p.hits.length} profiles named ${hit.name}`)}">
+            ${p.hits.map((h) => `<option value="${esc(h.id)}"${h.id === hit.id ? ' selected' : ''} title="${esc(profileOptionLabel(h, tokens))}">${esc(profileOptionLabel(h, tokens))}</option>`).join('')}
+          </select>
+        </span>`
+      : '';
+    return `<tr class="rt-row${selected ? ' sel' : ''}" data-id="${esc(hit.id)}">
+      ${team ? `<td class="rt-pick"><input type="checkbox" ${selected ? 'checked' : ''} tabindex="-1" aria-label="Select ${esc(hit.name)}" /></td>` : ''}
+      <td class="rt-cell-name">
+        <span class="rt-name">
+          <span class="avatar rt-avatar">${hit.image ? `<img src="${esc(hit.image)}" alt="" loading="lazy" onerror="this.remove()">` : esc(initials(hit.name))}</span>
+          <span>
+            <button class="rt-name-btn" type="button" data-open="${esc(hit.id)}" title="Open recent matches">${esc(hit.name)}</button>${heatIcons(s)}${p.outside ? ' <span class="who-id" style="background:var(--warn-soft);color:var(--warn)">outside filter</span>' : ''}
+            <span class="rt-sub">${esc(meta)}</span>
+            ${picker}
+          </span>
+        </span>
+      </td>
+      <td class="num" data-label="Age / sex">${hit.age != null ? esc(hit.age) : '—'}${hit.gender ? ` · ${esc(String(hit.gender)[0].toUpperCase())}` : ''}</td>
+      <td class="num" data-label="Doubles">${ratingCell(hit.doubles, hit.doublesReliability, hit.doublesProvisional)}</td>
+      <td class="num" data-label="Singles">${ratingCell(hit.singles, hit.singlesReliability, hit.singlesProvisional)}</td>
+      <td class="num" data-label="Last 10">${recordCell(s)}</td>
+      <td class="num" data-label="Last match">${s?.state === 'done' && s.last ? esc(fmtMatchDate(s.last)) : '—'}</td>
+    </tr>`;
+  }).join('');
+
+  const pending = picks.filter((p) => {
+    const s = research.stats.get(p.hit.id);
+    return !s || s.state === 'loading';
+  }).length;
+
+  el.resultsTitle.textContent = 'Research';
+  el.resultsMeta.innerHTML = `<b>${picks.length}</b> of ${store.entries.length} names matched`
+    + (pending ? ` · <span class="spin"></span> loading ${pending}` : '')
+    + (tokens.length ? ` · location “${esc(el.locInput.value.trim())}”` : ' · all locations')
+    + (el.sortRating.checked ? ' · sorted by doubles' : '');
+
+  el.results.innerHTML = `
+    <div class="research-tools">
+      <label class="switch"><input type="checkbox" id="pairToggle"${team ? ' checked' : ''} /> Pair as a team</label>
+      <span class="hint">${team
+        ? 'Tick players to compare them; each pair lists its combined doubles rating.'
+        : 'Doubles/Singles show the rating with its reliability score (0–100); P marks a provisional rating.'}</span>
+    </div>
+    ${team ? teamPanelHtml(picks) : ''}
+    <div class="table-wrap">
+      <table class="rtable">
+        <thead><tr>
+          ${team ? '<th class="rt-pick" aria-label="Select"></th>' : ''}
+          <th scope="col">Player</th>
+          <th scope="col" class="num" title="Age and sex">Age/Sex</th>
+          <th scope="col" class="num" title="Doubles rating and its reliability">Doubles</th>
+          <th scope="col" class="num" title="Singles rating and its reliability">Singles</th>
+          <th scope="col" class="num" title="Wins–losses over the last 10 decided matches">Last 10</th>
+          <th scope="col" class="num">Last match</th>
+        </tr></thead>
+        <tbody>${rows || `<tr><td colspan="${team ? 7 : 6}"><div class="empty-row">No names matched${tokens.length ? ` in “${esc(el.locInput.value.trim())}”` : ''}.</div></td></tr>`}</tbody>
+      </table>
+    </div>`;
+  el.resultsPane.hidden = false;
+  ensureResearchStats(picks);
+}
+
+// Fetch the last 10 matches for anyone in the table that has no record yet, a few at a time,
+// re-rendering as each answer lands.
+function ensureResearchStats(picks) {
+  const seq = research.seq;
+  const seen = new Set();
+  const todo = [];
+  for (const { hit } of picks) {
+    if (!hit || seen.has(hit.id) || research.stats.has(hit.id)) continue;
+    seen.add(hit.id);
+    todo.push(hit);
+  }
+  if (!todo.length) return;
+  for (const hit of todo) research.stats.set(hit.id, { state: 'loading' });
+
+  let next = 0;
+  const worker = async () => {
+    while (next < todo.length) {
+      const hit = todo[next];
+      next += 1;
+      try {
+        const j = await apiJson(`/api/player/${encodeURIComponent(hit.id)}/matches?limit=10&offset=0&name=${encodeURIComponent(hit.name || '')}`);
+        if (seq !== research.seq) return;
+        research.stats.set(hit.id, { state: 'done', ...scoreSummary(j.hits || []) });
+      } catch (e) {
+        if (seq !== research.seq) return;
+        research.stats.set(hit.id, { state: 'error', message: e?.payload?.hint || e?.message || 'request failed' });
+      }
+      if (seq === research.seq) renderResearch();
+    }
+  };
+  for (let i = 0; i < Math.min(STAT_CONCURRENCY, todo.length); i += 1) worker();
+}
+
+// Win/loss record plus the score profile behind the "Danger" flag: a game won 11-2 or better is a
+// crush, 11-3..11-5 is strong, and a win where every game was won by 6+ points is a dominant win.
+function scoreSummary(hits) {
+  const decided = hits.filter((m) => m.won === true || m.won === false);
+  let crush = 0;
+  let strong = 0;
+  let dominant = 0;
+  let demolished = 0;
+  let pointsFor = 0;
+  let pointsAgainst = 0;
+  let games = 0;
+
+  for (const m of hits) {
+    const set = Array.isArray(m.games) ? m.games : [];
+    let played = 0;
+    let wonEveryGameBySix = true;
+    for (const game of set) {
+      const rawYou = game?.[0];
+      const rawThem = game?.[1];
+      if (rawYou == null || rawThem == null || rawYou === '' || rawThem === '') continue;
+      const you = Number(rawYou);
+      const them = Number(rawThem);
+      if (!Number.isFinite(you) || !Number.isFinite(them)) continue;
+      played += 1;
+      games += 1;
+      pointsFor += you;
+      pointsAgainst += them;
+      if (you > them) {
+        // Blowouts only count in matches the player actually won — one hot game in a loss is noise.
+        if (m.won === true && you >= 11 && them <= 2) crush += 1;
+        else if (m.won === true && you >= 11 && them <= 5) strong += 1;
+        if (you - them < 6) wonEveryGameBySix = false;
+      } else {
+        wonEveryGameBySix = false;
+        if (m.won === false && them >= 11 && you <= 2) demolished += 1;
+      }
+    }
+    if (m.won === true && played > 0 && wonEveryGameBySix) dominant += 1;
+  }
+
+  const wins = decided.filter((m) => m.won === true).length;
+  const losses = decided.length - wins;
+  const margin = games ? (pointsFor - pointsAgainst) / games : null;
+
+  // Current run of results, newest match first (undecided matches are skipped, not a break).
+  let streakType = null;
+  let streak = 0;
+  for (const m of hits) {
+    if (m.won !== true && m.won !== false) continue;
+    const type = m.won ? 'W' : 'L';
+    if (!streakType) { streakType = type; streak = 1; continue; }
+    if (type !== streakType) break;
+    streak += 1;
+  }
+  const winStreak = streakType === 'W' ? streak : 0;
+  const lossStreak = streakType === 'L' ? streak : 0;
+
+  // Three fire tiers and three water tiers, one per qualifying signal (each tier is reachable
+  // on its own): fire = blowouts, dominant wins, margin, streak; water = slump, margin, being
+  // blown out, no wins at all.
+  const fireSignals = [
+    crush >= 2,
+    dominant >= 3,
+    margin != null && margin >= 4,
+    winStreak >= STREAK_LENGTH,
+  ].filter(Boolean).length;
+  const waterSignals = [
+    lossStreak >= STREAK_LENGTH,
+    margin != null && margin <= -3,
+    demolished >= 2,
+    wins === 0 && losses >= 3,
+  ].filter(Boolean).length;
+
+  const flames = lossStreak >= STREAK_LENGTH ? 0 : Math.min(3, fireSignals);
+  const drops = flames === 0 ? Math.min(3, waterSignals) : 0;
+
+  return {
+    wins, losses, last: hits[0]?.date || null, crush, strong, dominant, demolished, margin,
+    streak, streakType, flames, drops,
+  };
 }
 
 // ── player profile + match history ───────────────────────────────────────────
@@ -1394,10 +1835,12 @@ async function loadMorePlayerMatches() {
 }
 
 // ── proxy status ─────────────────────────────────────────────────────────────
-function pill(kind, text, detail) {
-  el.cookiePill.className = 'pill' + (kind ? ' ' + kind : '');
-  el.cookiePill.textContent = text;
-  el.cookiePill.title = detail ? `${detail}\n${API_BASE}\n\nClick to re-check.` : `${text}\n${API_BASE}\n\nClick to re-check.`;
+// The header carries no status indicator; the line lives in the settings modal and stays empty
+// while the server's own cookie is working (nothing to report).
+function setStatus(kind, text, detail) {
+  el.cookieStatus.className = 'status-line' + (kind ? ' ' + kind : '');
+  el.cookieStatus.textContent = text || '';
+  el.cookieStatus.title = detail || '';
 }
 
 let statusSeq = 0;
@@ -1413,38 +1856,38 @@ async function checkStatus({ force = false } = {}) {
     if (seq !== statusSeq) return;
     lastStatusAt = Date.now();
     if (res.status === 401) {
-      pill('bad', 'needs api key', 'The endpoint rejected the API key. Open Settings and paste the current x-dupr-token.');
+      setStatus('bad', 'needs api key', 'The endpoint rejected the API key. Paste the current x-dupr-token above.');
       return;
     }
     if (!res.ok || !j) {
       const detail = j ? (j.message || j.error) : `The endpoint answered HTTP ${res.status} without JSON.`;
-      pill('bad', `proxy error ${res.status}`, detail);
+      setStatus('bad', `proxy error ${res.status}`, detail);
       return;
     }
     store.hasCookie = !!j.cookieSet || !!j.userCookie;
-    if (j.userCookie) pill('ok', 'my cookie', 'Requests use the cookie saved in this browser.');
-    else if (store.hasCookie) pill('', 'server cookie', 'Requests use the cookie configured on the server.');
-    else pill('bad', 'no cookie', 'The server has no DUPR cookie yet — add yours in Settings.');
+    if (j.userCookie) setStatus('ok', 'my cookie', 'Requests use the cookie saved in this browser.');
+    else if (store.hasCookie) setStatus('', '', '');
+    else setStatus('bad', 'no cookie', 'The server has no DUPR cookie yet — paste your own above.');
   } catch (e) {
     if (seq !== statusSeq) return;
     lastStatusAt = Date.now();
     const f = describeFailure(e);
-    pill('bad', f.text, f.detail);
+    setStatus('bad', f.text, f.detail);
   }
 }
 
 async function verifyCookie() {
   el.verifyBtn.disabled = true;
-  pill('', 'testing…');
+  setStatus('', 'testing…');
   try {
     const { res, json: j } = await fetchJson('/api/verify', { timeout: API_TIMEOUT_MS, retries: 1 });
-    if (res.status === 401) { pill('bad', 'needs api key', 'The endpoint rejected the API key. Open Settings and paste the current x-dupr-token.'); return; }
-    if (!res.ok || !j) { pill('bad', `proxy error ${res.status}`, (j ? (j.message || j.error) : `The endpoint answered HTTP ${res.status} without JSON.`)); return; }
+    if (res.status === 401) { setStatus('bad', 'needs api key', 'The endpoint rejected the API key. Paste the current x-dupr-token above.'); return; }
+    if (!res.ok || !j) { setStatus('bad', `proxy error ${res.status}`, (j ? (j.message || j.error) : `The endpoint answered HTTP ${res.status} without JSON.`)); return; }
     const suffix = j.userCookie ? ' (yours)' : '';
-    pill(j.ok ? 'ok' : 'bad', j.ok ? 'cookie works' + suffix : (j.reason === 'cookie-rejected' ? 'cookie rejected' + suffix : (j.reason || 'failed')));
+    setStatus(j.ok ? 'ok' : 'bad', j.ok ? 'cookie works' + suffix : (j.reason === 'cookie-rejected' ? 'cookie rejected' + suffix : (j.reason || 'failed')));
   } catch (e) {
     const f = describeFailure(e);
-    pill('bad', f.text, f.detail);
+    setStatus('bad', f.text, f.detail);
   } finally {
     el.verifyBtn.disabled = false;
   }
@@ -1482,38 +1925,50 @@ async function runSingle() {
   }
 }
 
+const rosterNames = () => el.names.value.split(/\r?\n/).map((n) => n.trim()).filter(Boolean);
+
+// Batched so a long roster never trips API Gateway's 30 s integration limit.
+async function lookupNames(names, onProgress) {
+  const BATCH = 8;
+  const results = [];
+  for (let i = 0; i < names.length; i += BATCH) {
+    const batch = names.slice(i, i + BATCH);
+    if (onProgress) onProgress(Math.min(i + BATCH, names.length));
+    const { res, json: j, text } = await fetchJson('/api/bulk', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ names: batch }),
+    });
+    if (!res.ok || !j) throw new Error(j ? (j.message || j.error) : `HTTP ${res.status}${text ? ' — ' + text.replace(/\s+/g, ' ').slice(0, 90) : ''}`);
+    results.push(...(j.results || []));
+    if (results.some((x) => x.error === 'cookie-rejected')) break;
+  }
+  return results;
+}
+
+function applyLookup(results, names) {
+  store.entries = results;
+  store.picks = {};
+  const rejected = results.find((x) => x.error === 'cookie-rejected');
+  if (rejected) {
+    showAuthBanner(rejected);
+    const done = new Set(results.map((x) => x.query));
+    for (const name of names) if (!done.has(name)) store.entries.push({ query: name, hits: [], total: 0, error: 'skipped' });
+  } else {
+    el.banner.innerHTML = '';
+  }
+}
+
 async function runMulti() {
-  const names = el.names.value.split(/\r?\n/).map((n) => n.trim()).filter(Boolean);
+  const names = rosterNames();
   if (!names.length) return;
   localStorage.setItem('dupr_names_typed', el.names.value);
   syncUrl({ player: '' });
   el.multiGo.disabled = true;
-  // Batched so a long roster never trips API Gateway's 30 s integration limit.
-  const BATCH = 8;
-  const results = [];
   try {
-    for (let i = 0; i < names.length; i += BATCH) {
-      const batch = names.slice(i, i + BATCH);
-      el.multiGo.innerHTML = `<span class="spin"></span> ${Math.min(i + BATCH, names.length)}/${names.length}…`;
-      const { res, json: j, text } = await fetchJson('/api/bulk', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ names: batch }),
-      });
-      if (!res.ok || !j) throw new Error(j ? (j.message || j.error) : `HTTP ${res.status}${text ? ' — ' + text.replace(/\s+/g, ' ').slice(0, 90) : ''}`);
-      results.push(...(j.results || []));
-      if (results.some((x) => x.error === 'cookie-rejected')) break;
-    }
-    store.entries = results;
-    store.picks = {};
-    const rejected = store.entries.find((x) => x.error === 'cookie-rejected');
-    if (rejected) {
-      showAuthBanner(rejected);
-      const done = new Set(store.entries.map((x) => x.query));
-      for (const name of names) if (!done.has(name)) store.entries.push({ query: name, hits: [], total: 0, error: 'skipped' });
-    } else {
-      el.banner.innerHTML = '';
-    }
+    applyLookup(await lookupNames(names, (done) => {
+      el.multiGo.innerHTML = `<span class="spin"></span> ${done}/${names.length}…`;
+    }), names);
     render();
     openPendingPlayer();
   } catch (e) {
@@ -1524,19 +1979,51 @@ async function runMulti() {
   }
 }
 
+// Same roster lookup, rendered as the research table; the per-player match history follows.
+async function runResearch() {
+  const names = rosterNames();
+  if (!names.length) return;
+  localStorage.setItem('dupr_names_typed', el.names.value);
+  syncUrl({ player: '' });
+  research.seq += 1;
+  research.stats.clear();
+  research.selected.clear();
+  el.multiGo.disabled = true;
+  try {
+    applyLookup(await lookupNames(names, (done) => {
+      el.multiGo.innerHTML = `<span class="spin"></span> ${done}/${names.length}…`;
+    }), names);
+    render();
+    openPendingPlayer();
+  } catch (e) {
+    el.banner.innerHTML = `<div class="banner err">${esc(apiErrorText(e))}</div>`;
+  } finally {
+    el.multiGo.disabled = false;
+    el.multiGo.textContent = 'Research all';
+  }
+}
+
 function setMode(mode) {
   store.mode = mode;
   localStorage.setItem('dupr_mode', mode);
   el.modeSingle.setAttribute('aria-pressed', String(mode === 'single'));
   el.modeMulti.setAttribute('aria-pressed', String(mode === 'multi'));
+  el.modeResearch.setAttribute('aria-pressed', String(mode === 'research'));
   el.singlePane.hidden = mode !== 'single';
-  el.multiPane.hidden = mode !== 'multi';
+  el.multiPane.hidden = mode === 'single';
+  el.multiGo.textContent = mode === 'research' ? 'Research all' : 'Look up all';
+  el.multiHint.textContent = mode === 'research'
+    ? 'One name per line. Research puts every player in one table: ratings, reliability, last 10 results and team pairing.'
+    : 'One name per line. Ctrl/⌘ + Enter runs the lookup.';
   el.banner.innerHTML = '';
   store.entries = [];
   store.picks = {};
+  research.seq += 1;
+  research.stats.clear();
+  research.selected.clear();
   el.resultsPane.hidden = true;
   // Switching modes drops the results, so the link must stop advertising a search.
-  clearUrlKeys('q', 'names', 'player');
+  clearUrlKeys('q', 'names', 'player', 'mode', 'pair');
   if (mode === 'single') setTimeout(() => el.singleInput.focus(), 30);
 }
 
@@ -1549,16 +2036,22 @@ function syncSettingsFields() {
 // ── events ───────────────────────────────────────────────────────────────────
 el.modeSingle.addEventListener('click', () => { haptic(); setMode('single'); });
 el.modeMulti.addEventListener('click', () => { haptic(); setMode('multi'); });
+el.modeResearch.addEventListener('click', () => { haptic(); setMode('research'); });
 el.singleGo.addEventListener('click', () => { haptic(); runSingle(); });
 el.singleInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { haptic(); runSingle(); } });
-el.multiGo.addEventListener('click', () => { haptic(); runMulti(); });
-el.names.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { haptic(); runMulti(); } });
+el.multiGo.addEventListener('click', () => { haptic(); if (store.mode === 'research') runResearch(); else runMulti(); });
+el.names.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { haptic(); if (store.mode === 'research') runResearch(); else runMulti(); }
+});
 el.clearBtn.addEventListener('click', () => {
   el.names.value = '';
   store.entries = [];
   store.picks = {};
+  research.seq += 1;
+  research.stats.clear();
+  research.selected.clear();
   el.resultsPane.hidden = true;
-  clearUrlKeys('names', 'player');
+  clearUrlKeys('names', 'player', 'mode', 'pair');
 });
 el.verifyBtn.addEventListener('click', verifyCookie);
 el.shareBtn.addEventListener('click', () => { haptic(); copyShareLink(); });
@@ -1619,7 +2112,48 @@ el.sortRating.addEventListener('change', () => {
   render();
 });
 
+el.results.addEventListener('change', (e) => {
+  if (e.target.id === 'pairToggle') {
+    haptic();
+    research.pair = e.target.checked;
+    if (!research.pair) research.selected.clear();
+    syncUrl();
+    render();
+    return;
+  }
+  // The same-name profile picker: remember the choice per name and reload its match record.
+  const pick = e.target.closest('.rt-alt select');
+  if (pick) {
+    haptic();
+    store.picks[pick.dataset.query] = pick.value;
+    render();
+  }
+});
+
 el.results.addEventListener('click', (e) => {
+  // Opening the picker must not also open the profile or toggle the team selection.
+  if (e.target.closest('.rt-alt')) return;
+  // Research rows: the name opens the profile, the row toggles the team selection.
+  const open = e.target.closest('[data-open]');
+  if (open) {
+    const hit = findHit(open.dataset.open);
+    if (hit) { haptic(); openPlayer(hit); }
+    return;
+  }
+  const rtRow = e.target.closest('.rt-row');
+  if (rtRow) {
+    const hit = findHit(rtRow.dataset.id);
+    if (store.mode === 'research' && research.pair) {
+      haptic();
+      if (research.selected.has(rtRow.dataset.id)) research.selected.delete(rtRow.dataset.id);
+      else research.selected.add(rtRow.dataset.id);
+      render();
+      return;
+    }
+    if (hit) { haptic(); openPlayer(hit); }
+    return;
+  }
+
   const row = e.target.closest('.row');
   if (!row) return;
   haptic();
@@ -1699,7 +2233,6 @@ try {
 // visibilitychange when the user comes back to the tab. The 2 s guard in checkStatus() dedupes.
 window.addEventListener('online', () => { lastStatusAt = 0; checkStatus({ force: true }); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkStatus(); });
-el.cookiePill.addEventListener('click', () => { lastStatusAt = 0; checkStatus({ force: true }); });
 
 syncSettingsFields();
 checkStatus();
@@ -1709,13 +2242,15 @@ checkStatus();
 const linkState = readUrlState();
 if (linkState.loc !== null) el.locInput.value = linkState.loc;
 if (linkState.sort !== null) el.sortRating.checked = linkState.sort;
-if (linkState.mode === 'multi') el.names.value = linkState.names;
+if (linkState.pair !== null) research.pair = linkState.pair;
+if (linkState.mode === 'multi' || linkState.mode === 'research') el.names.value = linkState.names;
 else if (linkState.mode === 'single') el.singleInput.value = linkState.q;
 
 setMode(linkState.mode || store.mode);
 if (linkState.mode) {
   pendingPlayer = linkState.player;
-  if (linkState.mode === 'multi') runMulti();
+  if (linkState.mode === 'research') runResearch();
+  else if (linkState.mode === 'multi') runMulti();
   else runSingle();
 }
 </script>

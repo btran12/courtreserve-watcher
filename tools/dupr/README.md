@@ -55,10 +55,11 @@ with `Authorization: Bearer <__Host-dupr_at>` and keeps using that mode (you can
 
 The cookie on the server is only a **default**. Any visitor can use their own session instead:
 
-* click **Settings** in the header, paste `__Host-dupr_at=eyJ…` (or just the JWT), **Save**;
+* click the **gear icon** in the header, paste `__Host-dupr_at=eyJ…` (or just the JWT), **Save**;
 * the page keeps it in `localStorage` and sends it on every call as the `x-dupr-cookie` header;
-* the pill next to the title shows `my cookie` vs `server cookie`, and **Test cookie** (in the modal) reports
-  `cookie works` / `cookie rejected (yours)` / `cookie rejected (server)`;
+* the settings modal reports the session it is using (`my cookie`, `no cookie`, `needs api key`,
+  `proxy error …`) and **Test cookie** reports `cookie works` / `cookie rejected (yours)` /
+  `cookie rejected (server)`. The line stays empty while the server's own cookie is working;
 * **Clear both** (or saving an empty value) drops back to the server's cookie.
 
 The override is per request — it is never written to a file and never replaces the server's cookie,
@@ -203,6 +204,37 @@ Styled after the DUPR dashboard (navy `#05155E`, accent `#3A79E0`, white cards, 
   `John Doe` / `Jane Doe` and starts empty), **Look up all**. Each name gets its own group with its
   candidate profiles; unmatched names show why (`no match in "CT, MA" — 3 same-name profiles elsewhere`).
   Whatever you type is remembered locally (`localStorage`), nothing is baked into the page.
+- **Research** — same roster input, but the answer is one compact table instead of per-name groups:
+
+  | Column | Meaning |
+  |---|---|
+  | Player | name, DUPR ID, city/state (`outside filter` when the location filter matched nobody), plus 🔥/💧 heat icons — see below. When several profiles share the name, a dropdown under it lists each one (address · doubles rating) so you can switch to the right person |
+  | Age/Sex | as published on the profile |
+  | Doubles / Singles | rating, its reliability score (0–100, coloured green/amber/red), `P` = provisional, `NR` = not rated |
+  | Last 10 | wins–losses over that player's 10 most recent decided matches, plus `W4`/`L4` when they are on a run of three or more |
+  | Last match | date of the most recent match in that slice |
+
+  The first profile matching the location filter is selected by default; the name is still a button
+  that opens the full profile and match history, and picking a different profile reloads that player's
+  ratings and Last 10. One match-history request is made per player (four at a time), so a long roster
+  takes a few seconds and the table fills in as answers land.
+
+  **Heat icons** next to the name rate how dangerous a player currently is, 1–3 flames. The count is
+  the number of these signals the last ten matches show:
+
+  | 🔥 Fire signal | 💧 Water signal |
+  |---|---|
+  | two or more games won 11-2 or better (in matches they won) | four or more straight losses |
+  | three or more wins with every game by 6+ | average margin −3 or worse per game |
+  | average margin +4 or better per game | two or more games lost 2-11 or worse |
+  | four or more straight wins | no wins at all (three or more decided) |
+
+  One signal = 1 icon, two = 2, three or four = 3 icons (maximum danger). The two sides are exclusive:
+  a player on four or more straight losses shows water instead of fire, however lopsided their earlier
+  wins were. Hovering the icons shows the exact numbers behind the count.
+- **Pair as a team** (research only) — ticks players and shows every pair's **combined doubles rating**
+  (the sum, with the average alongside), highest first. Handy for league caps; unrated pairs are skipped
+  and the name still opens the profile.
 - **Location filter** — matched against the address text DUPR returns for each profile
   (`shortAddress`, e.g. `Granby, CT, US`), not against any geocoding or radius. Format:
   - comma-separated tokens, any match passes (`CT, MA`);
@@ -213,8 +245,10 @@ Styled after the DUPR dashboard (navy `#05155E`, accent `#3A79E0`, white cards, 
   Filtering runs client-side because DUPR's own `filter.locationText` parameter is ignored server-side
   (verified: identical totals for `""`, `"CT"`, `"Connecticut"`). Only the first 30 hits per name are
   fetched (`DUPR_MAX_PAGES`), so for very common names widen that if the local match is not in the top 3 pages.
-- **Sort by doubles** re-orders rows.
-- **Share Results** — copies the current search as a link. When this browser holds an API key the
+- **Sort by doubles** re-orders rows; in research mode it also ranks the table by doubles rating and
+  picks the highest-rated same-name profile for each name.
+- **Share Results** — copies the current search as a link (a research search carries
+  `mode=research` and, with pairing on, `pair=1`). When this browser holds an API key the
   endpoint accepts, the copied link also carries it (`?key=…`), so whoever opens it can run the same
   lookups without pasting anything — anyone holding that link holds the key. Without a working key the
   link only describes the search. The sharer's address bar never keeps the key; the recipient's page
