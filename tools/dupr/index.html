@@ -202,7 +202,7 @@
   .multi-actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
   .multi-actions .primary { height: 42px; }
 
-  /* ── settings modal (cookie / api key / help) ── */
+  /* ── settings modal (cookie / help) ── */
   dialog.modal {
     width: min(580px, calc(100vw - 28px));
     max-height: min(86vh, 760px);
@@ -857,19 +857,11 @@
         <label for="cookieField">Your DUPR cookie </label>
         <input id="cookieField" type="text" placeholder="__Host-dupr_at=eyJ… (optional)" autocomplete="off" spellcheck="false" />
       </span>
-      <span class="field">
-        <label for="tokenField">API key</label>
-        <input id="tokenField" type="text" placeholder="x-dupr-token (required)" autocomplete="off" spellcheck="false" />
-      </span>
     </div>
     <p class="status-line" id="cookieStatus" role="status" aria-live="polite"></p>
     <p class="hint">Kept in this browser only (<code>localStorage</code>). Your cookie is sent as
       <code>x-dupr-cookie</code> and used just for your requests — leave it empty to fall back to the cookie
-      the server is configured with. The API key can also be supplied once in the URL:
-      <code>?key=…</code> (or <code>?token=…</code>); it is saved locally and then removed from the
-      address bar. While a working key is saved, <strong>Share Results</strong> copies a link that
-      includes it (<code>?key=…</code>) so the recipient can use the same endpoint — anyone holding
-      that link holds the key.</p>
+      the server is configured with.</p>
     <div class="settings-row">
       <button class="primary" id="settingsSave" type="button">Save</button>
       <button class="ghost" id="settingsClear" type="button">Clear saved</button>
@@ -959,7 +951,7 @@ const el = {
   singlePane: $('singlePane'), multiPane: $('multiPane'), singleInput: $('singleInput'), singleGo: $('singleGo'),
   names: $('names'), multiGo: $('multiGo'), multiHint: $('multiHint'), clearBtn: $('clearBtn'), locInput: $('locInput'),
   sortRating: $('sortRating'), banner: $('banner'),
-  cookieField: $('cookieField'), tokenField: $('tokenField'),
+  cookieField: $('cookieField'),
   settingsSave: $('settingsSave'), settingsClear: $('settingsClear'), settingsClose: $('settingsClose'),
   resultsPane: $('resultsPane'), results: $('results'), resultsTitle: $('resultsTitle'), resultsMeta: $('resultsMeta'),
   shareBtn: $('shareBtn'),
@@ -971,8 +963,6 @@ const store = {
   entries: [],
   picks: {},
   hasCookie: false,
-  // Set once a request carrying the saved API key comes back without a 401.
-  apiKeyOk: false,
 };
 
 // Research mode: per-player match history (keyed by DUPR id) plus as many linked teams as you build.
@@ -1012,13 +1002,12 @@ function openPendingPlayer() {
 // no default names: the field starts empty and only remembers what you type locally
 localStorage.removeItem('dupr_names'); // drop the roster cached by earlier builds
 localStorage.removeItem('dupr_api_base'); // the endpoint is built in now; drop old overrides
+localStorage.removeItem('dupr_token'); // the endpoint no longer takes an API key
 el.names.value = localStorage.getItem('dupr_names_typed') || '';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const initials = (name) => (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
-// When the Lambda is deployed with an ApiToken, every /api/* call must carry it.
-const apiToken = () => localStorage.getItem('dupr_token') || '';
 // The only API endpoint this page talks to. Edit it here (and redeploy the page) to
 // host the page against a different stack — visitors never set it themselves.
 const API_BASE = 'https://5me448fxzl.execute-api.us-east-1.amazonaws.com';
@@ -1103,15 +1092,8 @@ function clearUrlKeys(...keys) {
 }
 
 // ── share button ─────────────────────────────────────────────────────────────
-// The address bar already describes the search, so "Copy link" just copies it. If this browser
-// holds an API key the endpoint accepted, the copied link also carries it (?key=…) so the
-// recipient can query the same endpoint without pasting anything. The key only ever goes into
-// the clipboard: this page's own address bar never holds it.
-const canShareKey = () => !!apiToken() && store.apiKeyOk;
-
-const shareTitle = () => (canShareKey()
-  ? 'Copy a link to these results — it includes your API key'
-  : 'Copy a link to these results');
+// The address bar already describes the search, so "Copy link" just copies it.
+const SHARE_TITLE = 'Copy a link to these results';
 
 let shareTimer = 0;
 
@@ -1123,26 +1105,15 @@ function flashShare(message, ok) {
   clearTimeout(shareTimer);
   shareTimer = setTimeout(() => {
     el.shareBtn.classList.remove('done');
-    el.shareBtn.title = shareTitle();
+    el.shareBtn.title = SHARE_TITLE;
     if (label) label.textContent = 'Copy link';
   }, 1800);
-}
-
-// Current search state as a link, plus ?key= when a working API key is saved.
-function shareUrl() {
-  const p = urlParams();
-  const withKey = canShareKey();
-  if (withKey) p.set('key', apiToken());
-  else p.delete('key');
-  const query = p.toString();
-  const base = location.href.replace(/[?#].*$/, '');
-  return { url: base + (query ? '?' + query : ''), withKey };
 }
 
 async function copyShareLink() {
   // Make sure the link matches what is on screen before handing it out.
   syncUrl();
-  const { url, withKey } = shareUrl();
+  const url = location.href;
   let copied = false;
   try {
     if (navigator.clipboard && window.isSecureContext) {
@@ -1161,7 +1132,7 @@ async function copyShareLink() {
     try { copied = document.execCommand('copy'); } catch { copied = false; }
     box.remove();
   }
-  flashShare(copied ? (withKey ? 'Link + key copied' : 'Link copied') : 'Copy failed', copied);
+  flashShare(copied ? 'Link copied' : 'Copy failed', copied);
 }
 
 // ── transport ────────────────────────────────────────────────────────────────
@@ -1183,8 +1154,6 @@ function requestGuard(ms, outer) {
 async function apiFetch(url, opts = {}) {
   const { timeout = API_TIMEOUT_MS, retries = 1, signal: outer, ...rest } = opts;
   const headers = { ...(rest.headers || {}) };
-  const t = apiToken();
-  if (t) headers['x-dupr-token'] = t;
   const c = myCookie();
   if (c) headers['x-dupr-cookie'] = c;
   const method = (rest.method || 'GET').toUpperCase();
@@ -1195,11 +1164,6 @@ async function apiFetch(url, opts = {}) {
     const guard = requestGuard(timeout, outer);
     try {
       const res = await fetch(API_BASE + url, { cache: 'no-store', ...rest, headers, signal: guard.signal });
-      // Track whether the saved API key is accepted, so Share can pass it on to the recipient.
-      if (t) {
-        store.apiKeyOk = res.status !== 401;
-        el.shareBtn.title = shareTitle();
-      }
       if (attempt + 1 < attempts && RETRYABLE_STATUS.has(res.status)) {
         try { await res.text(); } catch { /* drain before retrying */ }
         lastError = Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
@@ -1233,7 +1197,6 @@ async function fetchJson(url, opts) {
 
 const apiErrorText = (e) => {
   if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return 'The API did not answer in time — check your connection and try again.';
-  if (e?.message === 'bad-token') return 'This endpoint requires an API key — open “Settings” and paste the x-dupr-token value from the stack output.';
   return e?.message || 'Request failed.';
 };
 
@@ -1925,10 +1888,6 @@ async function checkStatus({ force = false } = {}) {
     const { res, json: j } = await fetchJson('/api/status', { timeout: STATUS_TIMEOUT_MS, retries: 1 });
     if (seq !== statusSeq) return;
     lastStatusAt = Date.now();
-    if (res.status === 401) {
-      setStatus('bad', 'needs api key', 'The endpoint rejected the API key. Paste the current x-dupr-token above.');
-      return;
-    }
     if (!res.ok || !j) {
       const detail = j ? (j.message || j.error) : `The endpoint answered HTTP ${res.status} without JSON.`;
       setStatus('bad', `proxy error ${res.status}`, detail);
@@ -1951,7 +1910,6 @@ async function verifyCookie() {
   setStatus('', 'testing…');
   try {
     const { res, json: j } = await fetchJson('/api/verify', { timeout: API_TIMEOUT_MS, retries: 1 });
-    if (res.status === 401) { setStatus('bad', 'needs api key', 'The endpoint rejected the API key. Paste the current x-dupr-token above.'); return; }
     if (!res.ok || !j) { setStatus('bad', `proxy error ${res.status}`, (j ? (j.message || j.error) : `The endpoint answered HTTP ${res.status} without JSON.`)); return; }
     const suffix = j.userCookie ? ' (yours)' : '';
     setStatus(j.ok ? 'ok' : 'bad', j.ok ? 'cookie works' + suffix : (j.reason === 'cookie-rejected' ? 'cookie rejected' + suffix : (j.reason || 'failed')));
@@ -2102,7 +2060,6 @@ function setMode(mode) {
 // ── settings ─────────────────────────────────────────────────────────────────
 function syncSettingsFields() {
   el.cookieField.value = myCookie();
-  el.tokenField.value = apiToken();
 }
 
 // ── events ───────────────────────────────────────────────────────────────────
@@ -2138,11 +2095,7 @@ el.settingsModal.addEventListener('click', (e) => {
 });
 el.settingsSave.addEventListener('click', () => {
   const cookie = el.cookieField.value.trim();
-  const token = el.tokenField.value.trim();
   if (cookie) localStorage.setItem('dupr_cookie', cookie); else localStorage.removeItem('dupr_cookie');
-  if (token) localStorage.setItem('dupr_token', token); else localStorage.removeItem('dupr_token');
-  // The saved key changed: forget what we knew until checkStatus() confirms it.
-  store.apiKeyOk = false;
   syncSettingsFields();
   el.settingsModal.close();
   el.banner.innerHTML = '';
@@ -2151,8 +2104,6 @@ el.settingsSave.addEventListener('click', () => {
 });
 el.settingsClear.addEventListener('click', () => {
   localStorage.removeItem('dupr_cookie');
-  localStorage.removeItem('dupr_token');
-  store.apiKeyOk = false;
   syncSettingsFields();
   el.cookieField.focus();
   el.banner.innerHTML = '';
@@ -2252,22 +2203,16 @@ el.results.addEventListener('click', (e) => {
 
 el.singleInput.value = localStorage.getItem('dupr_single') || '';
 
-// One-time URL params, then leave the address bar clean:
-//   ?key=… / ?token=… supply the x-dupr-token API key
+// Strip URL params left over from older builds (?api= endpoint overrides and the retired
+// ?key= / ?token= API key) so the address bar stays clean.
 try {
   const q = new URLSearchParams(location.search);
   let changed = false;
-  const fromKey = (q.get('key') || q.get('token') || '').trim();
-  if (fromKey) {
-    localStorage.setItem('dupr_token', fromKey);
-    q.delete('key');
-    q.delete('token');
-    changed = true;
-  }
-  // The endpoint is fixed now; strip an ?api= left over from an older bookmark.
-  if (q.has('api')) {
-    q.delete('api');
-    changed = true;
+  for (const key of ['api', 'key', 'token']) {
+    if (q.has(key)) {
+      q.delete(key);
+      changed = true;
+    }
   }
   if (changed) {
     const rest = q.toString();

@@ -35,15 +35,6 @@ Parameters:
       not 1. Each run invokes the function with {"action":"refresh"} and rotates the cookie, so
       it never goes stale. Leave empty to renew only when a request is rejected.
 
-  ApiToken:
-    Type: String
-    NoEcho: true
-    Default: ''
-    Description: >-
-      Optional shared secret. When set, every /api/* call must send it in the x-dupr-token
-      header (the page asks for it once and remembers it). Leave empty for an open endpoint -
-      not recommended, the function holds your personal DUPR session.
-
   AllowedOrigin:
     Type: String
     Default: '*'
@@ -146,7 +137,6 @@ Resources:
         Variables:
           DUPR_COOKIE: !Ref DuprCookie
           DUPR_COOKIE_PARAM: !Ref CookieParam
-          DUPR_API_TOKEN: !Ref ApiToken
           DUPR_STATES: !Ref States
           DUPR_LAT: !Ref SearchLat
           DUPR_LNG: !Ref SearchLng
@@ -681,10 +671,10 @@ Resources:
           }
 
           // One router shared by the HTTP server and the Lambda adapter.
-          function createRouter(engine, { html = '', token = '', origin = '*' } = {}) {
+          function createRouter(engine, { html = '', origin = '*' } = {}) {
             const cors = {
               'access-control-allow-origin': origin || '*',
-              'access-control-allow-headers': 'content-type,x-dupr-token,x-dupr-cookie',
+              'access-control-allow-headers': 'content-type,x-dupr-cookie',
               'access-control-allow-methods': 'GET,POST,OPTIONS',
             };
             const json = (statusCode, body, extra = {}) => ({
@@ -699,13 +689,6 @@ Resources:
               if (method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
                 if (!html) return json(404, { error: 'page-not-bundled' });
                 return { statusCode: 200, headers: { ...cors, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, body: html };
-              }
-
-              if (pathname.startsWith('/api/') && token) {
-                const sent = headers['x-dupr-token'] || headers['X-Dupr-Token'] || '';
-                if (sent !== token) {
-                  return json(401, { error: 'bad-token', message: 'Missing or wrong x-dupr-token header' });
-                }
               }
 
               // A caller may send their own DUPR cookie for this request; otherwise the configured default is used.
@@ -821,7 +804,6 @@ Resources:
                 await loadCookie();
                 engine = createEngine(process.env, { persistCookie, reloadCookie: readCookie });
                 return createRouter(engine, {
-                  token: process.env.DUPR_API_TOKEN || '',
                   origin: process.env.ALLOWED_ORIGIN || '*',
                 });
               })();
@@ -892,7 +874,6 @@ Resources:
         AllowCredentials: false
         AllowHeaders:
           - content-type
-          - x-dupr-token
           - x-dupr-cookie
         AllowMethods:
           # Lambda Function URLs answer preflight automatically; OPTIONS is NOT a
@@ -928,10 +909,5 @@ Outputs:
     Description: Cookie / cache status
     Value: !Sub '${FunctionUrl.FunctionUrl}api/status'
 
-  TokenRequired:
-    Description: Whether /api/* needs the x-dupr-token header
-    Value: !If [TokenSet, 'yes - send x-dupr-token', 'no - endpoint is open']
-
 Conditions:
-  TokenSet: !Not [!Equals [!Ref ApiToken, '']]
   HasRefreshSchedule: !Not [!Equals [!Ref RefreshSchedule, '']]

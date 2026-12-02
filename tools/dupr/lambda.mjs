@@ -49,7 +49,6 @@ function getRouter() {
       await loadCookie();
       engine = createEngine(process.env, { persistCookie, reloadCookie: readCookie });
       return createRouter(engine, {
-        token: process.env.DUPR_API_TOKEN || '',
         origin: process.env.ALLOWED_ORIGIN || '*',
       });
     })();

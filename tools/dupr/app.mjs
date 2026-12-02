@@ -522,10 +522,10 @@ export function createEngine(env = process.env, options = {}) {
 }
 
 // One router shared by the HTTP server and the Lambda adapter.
-export function createRouter(engine, { html = '', token = '', origin = '*' } = {}) {
+export function createRouter(engine, { html = '', origin = '*' } = {}) {
   const cors = {
     'access-control-allow-origin': origin || '*',
-    'access-control-allow-headers': 'content-type,x-dupr-token,x-dupr-cookie',
+    'access-control-allow-headers': 'content-type,x-dupr-cookie',
     'access-control-allow-methods': 'GET,POST,OPTIONS',
   };
   const json = (statusCode, body, extra = {}) => ({
@@ -540,13 +540,6 @@ export function createRouter(engine, { html = '', token = '', origin = '*' } = {
     if (method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
       if (!html) return json(404, { error: 'page-not-bundled' });
       return { statusCode: 200, headers: { ...cors, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, body: html };
-    }
-
-    if (pathname.startsWith('/api/') && token) {
-      const sent = headers['x-dupr-token'] || headers['X-Dupr-Token'] || '';
-      if (sent !== token) {
-        return json(401, { error: 'bad-token', message: 'Missing or wrong x-dupr-token header' });
-      }
     }
 
     // A caller may send their own DUPR cookie for this request; otherwise the configured default is used.

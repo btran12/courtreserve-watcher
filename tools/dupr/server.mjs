@@ -31,7 +31,6 @@ engine.loadCache(path.join(HERE, 'cache.json'), fs);
 const html = fs.readFileSync(path.join(HERE, 'index.html'), 'utf8');
 const route = createRouter(engine, {
   html,
-  token: process.env.DUPR_API_TOKEN || '',
   origin: process.env.ALLOWED_ORIGIN || '*',
 });
 
@@ -74,5 +73,4 @@ server.listen(PORT, () => {
   console.log(`  __Host-dupr_at: ${s.accessTokenFound ? 'found' : 'not found in cookie'}`);
   console.log(`  __Host-dupr_rt: ${s.refreshTokenFound ? 'found (session renews itself)' : 'not found — the cookie cannot renew itself'}`);
   console.log(`  auth mode: ${s.authMode} · states: ${s.states.join(', ') || '(none)'} · origin: ${s.lat},${s.lng} · cache: ${s.cached} queries`);
-  if (process.env.DUPR_API_TOKEN) console.log('  api token: required on /api/* (x-dupr-token)');
 });

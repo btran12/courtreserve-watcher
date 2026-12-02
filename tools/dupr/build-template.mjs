@@ -76,15 +76,6 @@ ${cookieNote}
       not 1. Each run invokes the function with {"action":"refresh"} and rotates the cookie, so
       it never goes stale. Leave empty to renew only when a request is rejected.
 
-  ApiToken:
-    Type: String
-    NoEcho: true
-    Default: ''
-    Description: >-
-      Optional shared secret. When set, every /api/* call must send it in the x-dupr-token
-      header (the page asks for it once and remembers it). Leave empty for an open endpoint -
-      not recommended, the function holds your personal DUPR session.
-
   AllowedOrigin:
     Type: String
     Default: '*'
@@ -187,7 +178,6 @@ const coreResources = `  FunctionLogGroup:
         Variables:
           DUPR_COOKIE: !Ref DuprCookie
           DUPR_COOKIE_PARAM: !Ref CookieParam
-          DUPR_API_TOKEN: !Ref ApiToken
           DUPR_STATES: !Ref States
           DUPR_LAT: !Ref SearchLat
           DUPR_LNG: !Ref SearchLng
@@ -235,7 +225,6 @@ const functionUrlResources = `  FunctionUrl:
         AllowCredentials: false
         AllowHeaders:
           - content-type
-          - x-dupr-token
           - x-dupr-cookie
         AllowMethods:
           # Lambda Function URLs answer preflight automatically; OPTIONS is NOT a
@@ -266,7 +255,6 @@ const apiGatewayResources = `  HttpApi:
         AllowCredentials: false
         AllowHeaders:
           - content-type
-          - x-dupr-token
           - x-dupr-cookie
         # API Gateway answers the preflight itself; OPTIONS never reaches the function.
         AllowMethods:
@@ -332,12 +320,7 @@ const outputs = ({ baseOutput, baseDescription, baseValue, subPrefix }) => `Outp
     Description: Cookie / cache status
     Value: !Sub '${subPrefix}api/status'
 
-  TokenRequired:
-    Description: Whether /api/* needs the x-dupr-token header
-    Value: !If [TokenSet, 'yes - send x-dupr-token', 'no - endpoint is open']
-
 Conditions:
-  TokenSet: !Not [!Equals [!Ref ApiToken, '']]
   HasRefreshSchedule: !Not [!Equals [!Ref RefreshSchedule, '']]
 `;
 

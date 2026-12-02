@@ -57,10 +57,10 @@ The cookie on the server is only a **default**. Any visitor can use their own se
 
 * click the **gear icon** in the header, paste `__Host-dupr_at=eyJ…` (or just the JWT), **Save**;
 * the page keeps it in `localStorage` and sends it on every call as the `x-dupr-cookie` header;
-* the settings modal reports the session it is using (`my cookie`, `no cookie`, `needs api key`,
+* the settings modal reports the session it is using (`my cookie`, `no cookie`,
   `proxy error …`) and **Test cookie** reports `cookie works` / `cookie rejected (yours)` /
   `cookie rejected (server)`. The line stays empty while the server's own cookie is working;
-* **Clear both** (or saving an empty value) drops back to the server's cookie.
+* **Clear saved** (or saving an empty value) drops back to the server's cookie.
 
 The override is per request — it is never written to a file and never replaces the server's cookie,
 so one person's expired session can't break anyone else. When a supplied cookie is rejected the
@@ -92,22 +92,18 @@ npm run dupr:template
 
 Use `aws/dupr-apigw-template.yaml`. It creates a Lambda function, an **HTTP API** with a
 `$default` route/stage, and the `lambda:InvokeFunction` permission for `apigateway.amazonaws.com`.
-CORS is configured on the API (headers `content-type, x-dupr-token, x-dupr-cookie`).
+CORS is configured on the API (headers `content-type, x-dupr-cookie`).
 
 1. **CloudFormation → Create stack → With new resources** → upload `aws/dupr-apigw-template.yaml`.
 2. Parameters: `AllowedOrigin` = the origin that hosts your page (e.g. `https://you.github.io`) or
    `*` while testing; `DuprCookie` **may be left empty** (each visitor then supplies their own via
-   the page's **Settings** modal, or the stack reads the shared session from `CookieParam`);
-   `ApiToken` = a long random string if you want `/api/*` locked.
+   the page's **Settings** modal, or the stack reads the shared session from `CookieParam`).
 3. Create, then copy the **Outputs → `ApiBaseUrl`** value, e.g.
    `https://abc123.execute-api.us-east-1.amazonaws.com`.
 4. Host `tools/dupr/index.html` anywhere static (GitHub Pages, S3 + CloudFront, Netlify…). The page
    always calls the endpoint baked into it (`https://5me448fxzl.execute-api.us-east-1.amazonaws.com`),
    so visitors never configure anything. To target a different stack, change `API_BASE` at the top of
    the page's script and redeploy the page.
-5. If you set `ApiToken`, supply it once via **Settings** → **API key**, or in the URL:
-   `https://your.site/?key=YOUR_TOKEN` (also accepted as `?token=…`). It is saved in `localStorage`
-   and then removed from the address bar.
 
 `/api/*` paths are identical in both options, so the same page works against either.
 
@@ -128,17 +124,15 @@ Use `aws/dupr-template.yaml`:
    | `DuprCookie` | optional fallback: `__Host-dupr_at=eyJ…; __Host-dupr_rt=eyJ…`. The cookie normally lives in `CookieParam` (SSM) instead |
    | `CookieParam` | SSM SecureString path holding the cookie, default `/free-dupr/dupr-cookie` — the function reads, renews and rewrites it (see below) |
    | `RefreshSchedule` | optional EventBridge schedule (e.g. `rate(1 day)`, `rate(10 days)`) that renews the cookie while nobody is using the API; empty = renew on demand only |
-   | `ApiToken` | a long random string; then `/api/*` requires it in the `x-dupr-token` header. Leave blank only if you really want an open endpoint |
    | `AllowedOrigin` | `*` for testing, or your site origin to restrict CORS |
    | `States` / `SearchLat` / `SearchLng` | defaults are CT,MA and East Hartford |
    | `MaxPages` / `CacheMinutes` / `ThrottleMs` | 3 / 360 / 250 are fine |
    | `Timeout` / `MemorySize` | 60 s / 512 MB (a 14-name bulk run takes ~15–25 s) |
 
 4. Acknowledge the IAM capability (`AWS::IAM::Role`) and create. The **Outputs** tab gives you
-   `FunctionUrl`, `SearchEndpoint`, `BulkEndpoint`, `StatusEndpoint` and whether a token is required.
+   `FunctionUrl`, `SearchEndpoint`, `BulkEndpoint` and `StatusEndpoint`.
 5. Host `tools/dupr/index.html` separately (as in Option A, step 4) and set `API_BASE` to the
-   `FunctionUrl` output. If you set `ApiToken`, supply it once via **Settings** → **API key** or in
-   the URL: `?key=YOUR_TOKEN`; it is kept in `localStorage` and then removed from the address bar.
+   `FunctionUrl` output.
 
 If a Function URL answers `403 Forbidden` / `AccessDeniedException`, the function is missing the
 `lambda:InvokeFunctionUrl` statement (Permissions tab → *Add permissions* → **Function URL**, auth
@@ -148,18 +142,18 @@ Calling it from another app:
 
 ```bash
 # one name
-curl "$URL/api/search?q=John%20Doe" -H "x-dupr-token: $TOKEN"
+curl "$URL/api/search?q=John%20Doe"
 
 # a roster (one request, sequential upstream calls)
-curl "$URL/api/bulk" -H "x-dupr-token: $TOKEN" -H 'content-type: application/json' \
+curl "$URL/api/bulk" -H 'content-type: application/json' \
      -d '{"names":["John Doe","Jane Doe"]}'
 
 # health / cache info
-curl "$URL/api/status" -H "x-dupr-token: $TOKEN"
+curl "$URL/api/status"
 
 # player profile + recent matches (duprId from a search hit)
-curl "$URL/api/player/99V2GJ" -H "x-dupr-token: $TOKEN"
-curl "$URL/api/player/99V2GJ/matches?limit=10&offset=0" -H "x-dupr-token: $TOKEN"
+curl "$URL/api/player/99V2GJ"
+curl "$URL/api/player/99V2GJ/matches?limit=10&offset=0"
 ```
 
 Notes for the Lambda flavour:
@@ -252,11 +246,7 @@ Styled after the DUPR dashboard (navy `#05155E`, accent `#3A79E0`, white cards, 
 - **Sort by doubles** re-orders rows; in research mode it also ranks the table by doubles rating and
   picks the highest-rated same-name profile for each name.
 - **Share Results** — copies the current search as a link (a research search carries
-  `mode=research` and, with linking on, `pair=1`). When this browser holds an API key the
-  endpoint accepts, the copied link also carries it (`?key=…`), so whoever opens it can run the same
-  lookups without pasting anything — anyone holding that link holds the key. Without a working key the
-  link only describes the search. The sharer's address bar never keeps the key; the recipient's page
-  saves it to `localStorage` and strips it from the address bar just like any other `?key=` link.
+  `mode=research` and, with linking on, `pair=1`), so whoever opens it replays the same lookup.
 
 ## Notes
 
