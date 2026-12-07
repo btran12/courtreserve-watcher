@@ -46,11 +46,11 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
-async function fetchWithTimeout(request) {
+async function fetchWithTimeout(request, options) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), NETWORK_TIMEOUT_MS);
   try {
-    return await fetch(request, { signal: controller.signal });
+    return await fetch(request, { signal: controller.signal, ...options });
   } finally {
     clearTimeout(timer);
   }
@@ -60,7 +60,11 @@ async function respond(request) {
   const cache = await caches.open(CACHE);
 
   try {
-    const response = await fetchWithTimeout(request);
+    // Page loads bypass the HTTP cache: GitHub Pages serves HTML with max-age=600, which
+    // would otherwise hide a deploy for up to ten minutes. The SW cache below still keeps
+    // the offline copy.
+    const options = request.mode === 'navigate' ? { cache: 'no-store' } : undefined;
+    const response = await fetchWithTimeout(request, options);
     if (response && response.ok) {
       cache.put(request, response.clone()).catch(() => {});
     }
