@@ -2905,5 +2905,20 @@ init();
 
 
 </script>
+
+<script>
+// This page is covered by the watcher's service worker at the repository root. Ask it to check
+// for a new sw.js so a deploy is picked up without waiting for the HTTP cache to expire, and
+// reload once when the updated worker takes control.
+if ('serviceWorker' in navigator) {
+  const controlledOnLoad = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (controlledOnLoad) location.reload();
+  });
+  navigator.serviceWorker.getRegistration()
+    .then((reg) => reg && reg.update())
+    .catch(() => {});
+}
+</script>
 </body>
 </html>
