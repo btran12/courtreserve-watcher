@@ -665,8 +665,35 @@
     .match-row { grid-template-columns: 74px minmax(0, 1fr); }
     .match-row .match-side { grid-column: 2; justify-items: start; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .match-venue { max-width: none; }
-    .game-row { grid-template-columns: 52px minmax(0, 1fr) 46px minmax(0, 1fr); gap: 5px; padding: 8px 11px; }
-    .pair { font-size: .7rem; }
+    .game-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "type score"
+        "home home"
+        "away away";
+      gap: 3px 8px;
+      padding: 10px 12px;
+    }
+    .game-type { grid-area: type; }
+    .game-score {
+      grid-area: score;
+      justify-self: end;
+      min-width: 54px;
+      padding: 3px 8px;
+      white-space: nowrap;
+    }
+    .pair { grid-area: home; justify-content: flex-start; text-align: left; font-size: .7rem; line-height: 1.35; }
+    .pair.away { grid-area: away; justify-content: flex-start; text-align: left; }
+    .pair.away::before {
+      content: "vs";
+      flex: none;
+      font-size: .58rem;
+      font-weight: 800;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      color: var(--muted-2);
+    }
+    .pair span { white-space: normal; overflow: visible; text-overflow: clip; }
     .scoreboard { padding: 16px 12px; }
     .scoreboard .sb-team b { font-size: .78rem; }
     .scoreboard .sb-score { font-size: 1.5rem; }
