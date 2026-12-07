@@ -87,7 +87,9 @@ Environment variables:
 The page pins the region to **`CT / MA`** (`c44f7404-b3f7-4208-aef4-737b435c3cc9`) and exposes:
 
 - **Overview** — standings snapshot, recent results, upcoming matchups, top players, the
-  region feed for the nearest CPL date, and the clubs represented in the division.
+  region feed for the nearest CPL date, and the clubs represented in the division. Once every
+  regular-season matchup is final, the recent-results and upcoming cards (and the match counter)
+  switch to the playoff bracket automatically.
 - **Standings** — season and career (`?careerStats=true`) tables with match record, game
   record, point differential, win rate and mixed/women/men splits.
 - **Teams** — team cards with rank, roster size, captain, venue and record. Clicking a team

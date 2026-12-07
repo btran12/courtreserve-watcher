@@ -909,6 +909,7 @@ const API_ROOT = (() => {
 })();
 const REGION_NAME = 'CT / MA';
 const REGION_COORDS = { latitude: 41.7658, longitude: -72.6734 };
+const BYE_TEAM_ID = '00000000-0000-0000-0000-000000000000';
 
 const LEAGUE_META = {
   mixed: { label: 'Mixed', prefix: '/v0/api', short: 'Mixed' },
@@ -1518,15 +1519,46 @@ function renderShell() {
       : 'Not loaded yet';
 }
 
+function regularSeasonComplete() {
+  const regular = state.divisionData?.matchups || [];
+  return regular.length > 0 && regular.every((matchup) => Boolean(matchup.endResult));
+}
+
+function playoffPhase() {
+  return regularSeasonComplete() && (state.divisionData?.playoffs?.length || 0) > 0;
+}
+
+function isByeMatchup(matchup) {
+  return String(matchup?.homeTeamId) === BYE_TEAM_ID || String(matchup?.awayTeamId) === BYE_TEAM_ID;
+}
+
+function displayMatchups() {
+  const data = state.divisionData;
+  if (!data) return [];
+  if (!playoffPhase()) return data.matchups;
+  // Once the regular season is over, surface playoff results and fixtures too.
+  const seen = new Set();
+  return [...data.matchups, ...data.playoffs].filter((matchup) => {
+    if (isByeMatchup(matchup)) return false;
+    const id = matchup?.matchupId;
+    if (!id) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
 function renderNextCard() {
   const node = $('#nextCard');
-  const matchups = state.divisionData?.matchups || [];
+  const matchups = displayMatchups();
   const now = Date.now();
   const upcoming = matchups
     .filter((matchup) => !matchup.endResult)
     .map((matchup) => ({ matchup, when: parseWhen(matchup.scheduledTime) }))
-    .filter((entry) => entry.when && entry.when.getTime() >= now - 3 * 60 * 60 * 1000)
-    .sort((a, b) => a.when - b.when);
+    // Pending playoff matchups stay listed even after their scheduled date; regular-season
+    // placeholders older than three hours are ignored.
+    .filter((entry) => entry.matchup.playoffs || (entry.when && entry.when.getTime() >= now - 3 * 60 * 60 * 1000))
+    .sort((a, b) => (a.when?.getTime() ?? Number.MAX_SAFE_INTEGER) - (b.when?.getTime() ?? Number.MAX_SAFE_INTEGER));
   const played = matchups
     .filter((matchup) => matchup.endResult)
     .map((matchup) => ({ matchup, when: parseWhen(matchup.scheduledTime) }))
@@ -1540,8 +1572,11 @@ function renderNextCard() {
   const { matchup } = entry;
   const isUpcoming = upcoming[0]?.matchup === matchup;
   const games = matchGames(matchup);
+  const label = isUpcoming
+    ? (matchup.playoffs ? 'Next playoff matchup' : 'Next up')
+    : (matchup.playoffs ? 'Latest playoff result' : 'Latest result');
   node.innerHTML = `
-    <div class="nc-label">${isUpcoming ? 'Next up' : 'Latest result'}</div>
+    <div class="nc-label">${label}</div>
     <div class="nc-teams">${esc(matchup.homeName)}<br /><span class="muted">vs</span> ${esc(matchup.awayName)}</div>
     <div class="nc-meta">${esc(fmtDateTime(matchup.scheduledTime))}${matchup.endResult && games ? ` · ${esc(games.home)}–${esc(games.away)}` : ''}</div>
   `;
@@ -1565,9 +1600,11 @@ function renderKpis() {
 
   const teams = data.teams;
   const players = data.players;
-  const matchups = data.matchups;
+  // Once the regular season is final the overview follows the playoffs, so the match count
+  // should include them too.
+  const matchups = displayMatchups();
   const completed = matchups.filter((matchup) => matchup.endResult).length;
-  const weeks = new Set(matchups.map((matchup) => matchup.weekNumber).filter((value) => value !== null && value !== undefined));
+  const weeks = new Set((data.matchups || []).map((matchup) => matchup.weekNumber).filter((value) => value !== null && value !== undefined));
   const rated = players.filter((player) => Number.isFinite(Number(player.duprRating)) && Number(player.duprRating) > 0);
   const ratedAvg = avg(rated, 'duprRating');
   const leader = [...standingsFor('season')].sort(rankSort)[0];
@@ -1827,15 +1864,21 @@ function renderOverviewView() {
     .filter((player) => Number(player.gamesPlayed) > 0)
     .sort((a, b) => (Number(b.winRate) || 0) - (Number(a.winRate) || 0) || (Number(b.gamesPlayed) || 0) - (Number(a.gamesPlayed) || 0))
     .slice(0, 5);
-  const matchups = data.matchups;
-  const recent = [...matchups]
-    .filter((matchup) => matchup.endResult)
-    .sort((a, b) => (parseWhen(b.scheduledTime)?.getTime() || 0) - (parseWhen(a.scheduledTime)?.getTime() || 0))
-    .slice(0, 4);
-  const upcoming = [...matchups]
-    .filter((matchup) => !matchup.endResult)
-    .sort((a, b) => (parseWhen(a.scheduledTime)?.getTime() || 0) - (parseWhen(b.scheduledTime)?.getTime() || 0))
-    .slice(0, 4);
+  const matchups = displayMatchups();
+  const inPlayoffs = playoffPhase();
+  const byNewest = (a, b) => (parseWhen(b.scheduledTime)?.getTime() || 0) - (parseWhen(a.scheduledTime)?.getTime() || 0);
+  const bySoonest = (a, b) => (parseWhen(a.scheduledTime)?.getTime() || 0) - (parseWhen(b.scheduledTime)?.getTime() || 0);
+  const completed = (list) => list.filter((matchup) => matchup.endResult && !isByeMatchup(matchup)).sort(byNewest).slice(0, 4);
+  const pending = (list) => list.filter((matchup) => !matchup.endResult && !isByeMatchup(matchup)).sort(bySoonest).slice(0, 4);
+  const playoffList = data.playoffs || [];
+  // Once the regular season is done the cards follow the playoffs; fall back to the regular
+  // season when the bracket has not produced a result or a fixture yet.
+  let recent = completed(inPlayoffs ? playoffList : matchups);
+  if (inPlayoffs && !recent.length) recent = completed(matchups);
+  let upcoming = pending(inPlayoffs ? playoffList : matchups);
+  if (inPlayoffs && !upcoming.length) upcoming = pending(matchups);
+  const recentPlayoffs = recent.some((matchup) => matchup.playoffs);
+  const upcomingPlayoffs = upcoming.some((matchup) => matchup.playoffs);
   const feed = state.feed || [];
   const clubs = collectClubs();
 
@@ -1854,12 +1897,12 @@ function renderOverviewView() {
 
     <div class="grid two">
       <div class="card">
-        <div class="card-head"><div><h2>Recent results</h2><p>Latest completed matchups</p></div><button class="link-btn" type="button" data-action="tab" data-tab="schedule">Schedule →</button></div>
+        <div class="card-head"><div><h2>Recent results</h2><p>${recentPlayoffs ? 'Latest playoff results' : 'Latest completed matchups'}</p></div><button class="link-btn" type="button" data-action="tab" data-tab="${inPlayoffs ? 'playoffs' : 'schedule'}">${inPlayoffs ? 'Playoffs' : 'Schedule'} →</button></div>
         <div class="card-body flush">${recent.length ? matchListMarkup(recent, { compact: true }) : cardEmpty('No completed matchups yet.')}</div>
       </div>
       <div class="card">
-        <div class="card-head"><div><h2>Upcoming</h2><p>Next matchups on the calendar</p></div></div>
-        <div class="card-body flush">${upcoming.length ? matchListMarkup(upcoming, { compact: true }) : cardEmpty('The rest of the schedule has not been published.')}</div>
+        <div class="card-head"><div><h2>Upcoming</h2><p>${upcomingPlayoffs ? 'Playoff matchups still to be played' : 'Next matchups on the calendar'}</p></div></div>
+        <div class="card-body flush">${upcoming.length ? matchListMarkup(upcoming, { compact: true }) : cardEmpty(inPlayoffs ? 'No playoff matchups are waiting to be played.' : 'The rest of the schedule has not been published.')}</div>
       </div>
     </div>
 
@@ -2194,7 +2237,6 @@ function renderScheduleView() {
 
 /* ── Playoffs ──────────────────────────────────────────────── */
 const PLAYOFF_ROUND_LABELS = ['Round of 16', 'Quarterfinals', 'Semifinals', 'Championship'];
-const BYE_TEAM_ID = '00000000-0000-0000-0000-000000000000';
 
 function playoffRounds(list = state.divisionData?.playoffs || []) {
   const weeks = [...new Set(list.map((matchup) => Number(matchup.weekNumber)).filter(Number.isFinite))].sort((a, b) => a - b);
