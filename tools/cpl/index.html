@@ -692,7 +692,7 @@
       <div class="brand-mark" aria-hidden="true">CPL</div>
       <div class="brand-text">
         <strong>CT / MA League</strong>
-        <span>CrossCourt Pickleball</span>
+        <span>Cross Club Pickleball League</span>
       </div>
     </div>
     <div class="header-spacer"></div>
@@ -771,7 +771,7 @@
                 <path d="M12 3a9 9 0 0 0 0 18M12 3a9 9 0 0 1 0 18M3 12h18"></path>
               </svg>
             </span>
-            <span class="nav-menu-text"><b>CPL Dashboard</b><small>CrossCourt Pickleball League</small></span>
+            <span class="nav-menu-text"><b>CPL Dashboard</b><small>Cross Club Pickleball League</small></span>
             <span class="nav-menu-check">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
             </span>
@@ -1150,14 +1150,27 @@ function statusPill(matchup) {
   return '<span class="pill neutral">Scheduled</span>';
 }
 
+function matchGames(matchup) {
+  const home = matchup?.homeWins;
+  const away = matchup?.awayWins;
+  if (home === null || home === undefined || away === null || away === undefined) return null;
+  const homeGames = Number(home);
+  const awayGames = Number(away);
+  return Number.isFinite(homeGames) && Number.isFinite(awayGames) ? { home: homeGames, away: awayGames } : null;
+}
+
 function winnerSide(matchup) {
   const result = String(matchup?.endResult || '').toLowerCase();
   if (result === 'home' || result === 'away') return result;
-  if (!result && Number.isFinite(Number(matchup?.homePoints)) && Number.isFinite(Number(matchup?.awayPoints))) {
-    const home = Number(matchup.homePoints);
-    const away = Number(matchup.awayPoints);
-    if (home > away) return 'home';
-    if (away > home) return 'away';
+  if (!result) {
+    const games = matchGames(matchup);
+    if (games && games.home !== games.away) return games.home > games.away ? 'home' : 'away';
+    if (Number.isFinite(Number(matchup?.homePoints)) && Number.isFinite(Number(matchup?.awayPoints))) {
+      const home = Number(matchup.homePoints);
+      const away = Number(matchup.awayPoints);
+      if (home > away) return 'home';
+      if (away > home) return 'away';
+    }
   }
   return null;
 }
@@ -1526,10 +1539,11 @@ function renderNextCard() {
   }
   const { matchup } = entry;
   const isUpcoming = upcoming[0]?.matchup === matchup;
+  const games = matchGames(matchup);
   node.innerHTML = `
     <div class="nc-label">${isUpcoming ? 'Next up' : 'Latest result'}</div>
     <div class="nc-teams">${esc(matchup.homeName)}<br /><span class="muted">vs</span> ${esc(matchup.awayName)}</div>
-    <div class="nc-meta">${esc(fmtDateTime(matchup.scheduledTime))}${matchup.endResult ? ` · ${esc(matchup.homePoints)}–${esc(matchup.awayPoints)}` : ''}</div>
+    <div class="nc-meta">${esc(fmtDateTime(matchup.scheduledTime))}${matchup.endResult && games ? ` · ${esc(games.home)}–${esc(games.away)}` : ''}</div>
   `;
 }
 
@@ -1728,6 +1742,7 @@ function rankSort(a, b) {
 function matchRow(matchup, { showDivision = false, compact = false } = {}) {
   const winner = winnerSide(matchup);
   const done = Boolean(matchup.endResult);
+  const games = matchGames(matchup);
   const homeClass = winner === 'home' ? 'winner' : done && winner ? 'loser' : '';
   const awayClass = winner === 'away' ? 'winner' : done && winner ? 'loser' : '';
   const home = matchupTeam(matchup, 'home');
@@ -1742,12 +1757,12 @@ function matchRow(matchup, { showDivision = false, compact = false } = {}) {
         <div class="match-team ${homeClass}">
           ${teamLogo(home.team, home.name)}
           <span>${esc(matchup.homeName || 'Home')}</span>
-          ${done ? `<span class="score">${esc(matchup.homePoints)}</span>` : ''}
+          ${done && games ? `<span class="score" title="Games won">${esc(games.home)}</span>` : ''}
         </div>
         <div class="match-team ${awayClass}">
           ${teamLogo(away.team, away.name)}
           <span>${esc(matchup.awayName || 'Away')}</span>
-          ${done ? `<span class="score">${esc(matchup.awayPoints)}</span>` : ''}
+          ${done && games ? `<span class="score" title="Games won">${esc(games.away)}</span>` : ''}
         </div>
       </div>
       <div class="match-side">
@@ -2211,7 +2226,8 @@ function bracketSide(matchup, side) {
   const bye = String(id) === BYE_TEAM_ID;
   const name = (side === 'home' ? matchup.homeName : matchup.awayName) || team.team?.teamName || team.team?.name || 'TBD';
   const seed = side === 'home' ? matchup.homePodRanking : matchup.awayPodRanking;
-  const points = side === 'home' ? matchup.homePoints : matchup.awayPoints;
+  const games = matchGames(matchup);
+  const wins = games ? (side === 'home' ? games.home : games.away) : null;
   const winner = winnerSide(matchup) === side;
   const done = Boolean(matchup.endResult);
   return `
@@ -2219,7 +2235,7 @@ function bracketSide(matchup, side) {
       ${bye ? '' : teamLogo(team.team, name)}
       <span class="bt-name">${esc(bye ? 'Bye' : name)}</span>
       ${seed ? `<span class="bt-seed">#${esc(seed)}</span>` : ''}
-      <span class="bt-score">${done && !bye ? esc(points) : '–'}</span>
+      <span class="bt-score"${wins !== null ? ' title="Games won"' : ''}>${done && !bye && wins !== null ? esc(wins) : '–'}</span>
     </div>
   `;
 }
@@ -2464,6 +2480,7 @@ function renderMatchView() {
   const { matchup, detail, teamStats, penalties } = cache;
   const done = Boolean(matchup?.endResult);
   const winner = winnerSide(matchup);
+  const games = matchGames(matchup);
   const homeStats = teamStats?.homeTeam || {};
   const awayStats = teamStats?.awayTeam || {};
   const homeName = matchup?.homeName || matchup?.homeTeam?.teamName || 'Home team';
@@ -2494,7 +2511,7 @@ function renderMatchView() {
           <b>${esc(homeName)}</b>
           <span>${winner === 'home' ? 'Winner' : done ? 'Home' : 'Home'}</span>
         </div>
-        <div class="sb-score">${done ? esc(matchup.homePoints) : '–'}<small>–</small>${done ? esc(matchup.awayPoints) : '–'}</div>
+        <div class="sb-score"${games ? ' title="Games won"' : ''}>${done && games ? esc(games.home) : '–'}<small>–</small>${done && games ? esc(games.away) : '–'}</div>
         <div class="sb-team">
           ${teamLogo(awaySide.team, awayName)}
           <b>${esc(awayName)}</b>
