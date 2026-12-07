@@ -1,0 +1,2784 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>CPL · CT / MA League</title>
+<meta name="description" content="CrossCourt Pickleball League dashboard for the CT / MA region. Standings, teams, players, schedules, playoff brackets and match scorecards." />
+<meta name="theme-color" content="#001a52" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --navy: #001a52;
+    --navy-2: #06246b;
+    --blue: #003ab8;
+    --blue-2: #0d4bdb;
+    --yellow: #ffe700;
+    --page: #f2f4f9;
+    --surface: #ffffff;
+    --surface-2: #f7f9fd;
+    --line: #e1e6f0;
+    --line-2: #edf0f7;
+    --muted: #63708a;
+    --muted-2: #8a94a8;
+    --good: #0f7a52;
+    --good-soft: #e6f5ee;
+    --bad: #b3261e;
+    --bad-soft: #fdecea;
+    --warn: #8a5b00;
+    --warn-soft: #fdf3df;
+    --shadow: 0 1px 2px rgba(0, 26, 82, .05), 0 18px 44px -30px rgba(0, 26, 82, .5);
+    --radius: 18px;
+    --radius-sm: 12px;
+    --header-h: 62px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  html, body { margin: 0; }
+  body {
+    background: var(--page);
+    color: var(--navy);
+    font: 15px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+    min-height: 100vh;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer; }
+  a { color: var(--blue); }
+  img { max-width: 100%; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+  }
+
+  /* ── Motion ─────────────────────────────────────────────── */
+  @keyframes riseIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes shimmer { from { background-position: -420px 0; } to { background-position: 420px 0; } }
+  @keyframes popIn { 0% { opacity: 0; transform: scale(.96); } 100% { opacity: 1; transform: scale(1); } }
+  @media (prefers-reduced-motion: no-preference) {
+    .app-header { animation: riseIn .35s cubic-bezier(.2,.7,.3,1); }
+    .hero { animation: riseIn .4s cubic-bezier(.2,.7,.3,1) .03s both; }
+    .toolbar, .tabs { animation: riseIn .4s cubic-bezier(.2,.7,.3,1) .06s both; }
+    .view > * { animation: riseIn .32s cubic-bezier(.2,.7,.3,1) both; }
+    .view > *:nth-child(2) { animation-delay: .04s; }
+    .view > *:nth-child(3) { animation-delay: .08s; }
+    .view > *:nth-child(4) { animation-delay: .12s; }
+    .drawer { animation: fadeIn .18s ease both; }
+    .drawer-panel { animation: riseIn .28s cubic-bezier(.2,.7,.3,1) both; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  }
+
+  /* ── Header ─────────────────────────────────────────────── */
+  .app-header {
+    position: sticky; top: 0; z-index: 80;
+    background: var(--navy);
+    color: #fff;
+    box-shadow: 0 1px 0 rgba(255,255,255,.08), 0 10px 30px -18px rgba(0,0,0,.8);
+  }
+  .app-header-inner {
+    max-width: 1220px; margin: 0 auto; padding: 10px 20px;
+    display: flex; align-items: center; gap: 14px; min-height: var(--header-h);
+  }
+  .brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .brand-mark {
+    width: 38px; height: 38px; border-radius: 11px; flex: none;
+    background: var(--yellow); color: var(--navy);
+    display: grid; place-items: center;
+    font-weight: 900; font-size: .72rem; letter-spacing: .02em;
+    box-shadow: inset 0 -3px 0 rgba(0,0,0,.12);
+  }
+  .brand-text { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
+  .brand-text strong { font-size: .98rem; letter-spacing: .02em; white-space: nowrap; }
+  .brand-text span { font-size: .7rem; color: #aebadd; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+  .header-spacer { flex: 1; }
+  .header-actions { display: flex; align-items: center; gap: 8px; }
+  .chip-live {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.14);
+    border-radius: 999px; padding: 5px 10px; font-size: .72rem; color: #dbe4ff; white-space: nowrap;
+  }
+  .chip-live::before {
+    content: ""; width: 6px; height: 6px; border-radius: 50%;
+    background: #43e08b; box-shadow: 0 0 0 3px rgba(67,224,139,.18);
+  }
+  .icon-btn {
+    display: inline-grid; place-items: center; width: 36px; height: 36px;
+    border-radius: 10px; border: 1px solid rgba(255,255,255,.16);
+    background: rgba(255,255,255,.06); color: #fff;
+    transition: background .15s, transform .15s;
+  }
+  .icon-btn:hover { background: rgba(255,255,255,.14); }
+  .icon-btn:active { transform: scale(.95); }
+  .icon-btn svg { width: 17px; height: 17px; }
+  .icon-btn .spin { animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Page shell ─────────────────────────────────────────── */
+  .page { max-width: 1220px; margin: 0 auto; padding: 22px 20px 80px; }
+  .hero {
+    position: relative; overflow: hidden;
+    background:
+      radial-gradient(900px 220px at 88% -30%, rgba(255,231,0,.18), transparent 60%),
+      linear-gradient(135deg, var(--navy) 0%, var(--navy-2) 60%, #0a2f8f 100%);
+    color: #fff; border-radius: 22px; padding: 24px 26px;
+    box-shadow: var(--shadow);
+  }
+  .hero::after {
+    content: ""; position: absolute; right: -60px; bottom: -110px;
+    width: 300px; height: 300px; border-radius: 50%;
+    border: 1px solid rgba(255,255,255,.1);
+    box-shadow: 0 0 0 40px rgba(255,255,255,.03), 0 0 0 90px rgba(255,255,255,.02);
+    pointer-events: none;
+  }
+  .hero-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; position: relative; z-index: 1; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--yellow); }
+  .eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--yellow); }
+  .hero h1 { margin: 8px 0 4px; font-size: clamp(1.55rem, 4.2vw, 2.15rem); letter-spacing: -.02em; line-height: 1.1; }
+  .hero sub, .hero .hero-sub { display: block; color: #c9d4f0; font-size: .9rem; }
+  .hero-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .meta-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.13);
+    border-radius: 999px; padding: 6px 12px; font-size: .76rem; color: #e7ecfb;
+  }
+  .meta-pill b { color: #fff; font-weight: 700; }
+  .hero-side { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+  .next-card {
+    min-width: 250px; max-width: 100%;
+    background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.13);
+    border-radius: 14px; padding: 12px 14px; backdrop-filter: blur(6px);
+  }
+  .next-card .nc-label { font-size: .68rem; letter-spacing: .12em; text-transform: uppercase; color: var(--yellow); font-weight: 700; }
+  .next-card .nc-teams { margin-top: 5px; font-size: .9rem; font-weight: 600; line-height: 1.35; }
+  .next-card .nc-meta { margin-top: 4px; font-size: .74rem; color: #c9d4f0; }
+
+  /* ── KPIs ───────────────────────────────────────────────── */
+  .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+  .kpi {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+    padding: 12px 14px; box-shadow: 0 1px 2px rgba(0,26,82,.04);
+  }
+  .kpi .k-label { font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .kpi .k-value { margin-top: 4px; font-size: 1.28rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
+  .kpi .k-note { margin-top: 2px; font-size: .72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi.accent { background: linear-gradient(160deg, #fffbe0, #fff); border-color: #f0e7a8; }
+  .kpi.accent .k-value { color: var(--navy); }
+
+  /* ── Toolbar / filters ──────────────────────────────────── */
+  .toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    margin-top: 16px;
+  }
+  .seg {
+    display: inline-flex; background: #e9edf6; border: 1px solid #dde3ee; border-radius: 11px; padding: 3px; gap: 2px;
+  }
+  .seg button {
+    border: 0; background: transparent; border-radius: 8px; padding: 7px 12px;
+    font-size: .8rem; font-weight: 600; color: var(--muted); white-space: nowrap;
+    transition: background .15s, color .15s, box-shadow .15s;
+  }
+  .seg button:hover { color: var(--navy); }
+  .seg button[aria-pressed="true"] {
+    background: var(--surface); color: var(--navy); box-shadow: 0 1px 3px rgba(0,26,82,.12);
+  }
+  .seg button .count { font-size: .68rem; color: var(--muted-2); margin-left: 5px; }
+  .field { display: flex; flex-direction: column; gap: 3px; }
+  .field label { font-size: .64rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+  select.control, input.control {
+    appearance: none; border: 1px solid var(--line); background: var(--surface);
+    border-radius: 10px; padding: 8px 30px 8px 11px; font-size: .82rem; font-weight: 600;
+    color: var(--navy); min-width: 130px; outline: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2363708a' stroke-width='2.4'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center;
+  }
+  input.control { background-image: none; padding-right: 11px; cursor: text; }
+  select.control:focus-visible, input.control:focus-visible, button:focus-visible {
+    outline: 2px solid var(--blue-2); outline-offset: 2px;
+  }
+  .toolbar-spacer { flex: 1; }
+  .updated { font-size: .72rem; color: var(--muted); }
+
+  /* ── Tabs ───────────────────────────────────────────────── */
+  .tabs {
+    display: flex; gap: 2px; margin-top: 18px;
+    border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button {
+    position: relative; border: 0; background: transparent; white-space: nowrap;
+    padding: 11px 14px 12px; font-size: .86rem; font-weight: 600; color: var(--muted);
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+    display: inline-flex; align-items: center; gap: 7px;
+  }
+  .tabs button:hover { color: var(--navy); }
+  .tabs button[aria-selected="true"] { color: var(--navy); border-bottom-color: var(--yellow); }
+  .tabs button .tab-count {
+    font-size: .66rem; font-weight: 700; color: var(--muted);
+    background: #e9edf6; border-radius: 999px; padding: 1px 6px;
+  }
+  .tabs button[aria-selected="true"] .tab-count { background: var(--navy); color: #fff; }
+
+  /* ── View / cards ───────────────────────────────────────── */
+  .view { margin-top: 18px; display: grid; gap: 14px; }
+  .grid { display: grid; gap: 14px; }
+  .grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: 0 1px 2px rgba(0,26,82,.04); overflow: hidden;
+  }
+  .card-head {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 15px 17px 0;
+  }
+  .card-head h2, .card-head h3 { margin: 0; font-size: .98rem; letter-spacing: -.01em; }
+  .card-head p { margin: 3px 0 0; font-size: .76rem; color: var(--muted); }
+  .card-body { padding: 14px 17px 17px; }
+  .card-body.tight { padding: 12px 14px 14px; }
+  .card-body.flush { padding: 0; }
+  .link-btn {
+    border: 0; background: transparent; color: var(--blue); font-size: .78rem; font-weight: 700;
+    padding: 4px 2px; border-radius: 6px;
+  }
+  .link-btn:hover { text-decoration: underline; }
+  .section-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .section-title h2 { margin: 0; font-size: 1.02rem; letter-spacing: -.01em; }
+  .muted { color: var(--muted); }
+  .small { font-size: .76rem; }
+  .tiny { font-size: .68rem; }
+  .nowrap { white-space: nowrap; }
+
+  /* ── Tables ─────────────────────────────────────────────── */
+  .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table.data { width: 100%; border-collapse: collapse; font-size: .82rem; }
+  table.data th {
+    text-align: left; font-size: .64rem; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--muted); font-weight: 700; padding: 10px 12px; white-space: nowrap;
+    background: var(--surface-2); border-bottom: 1px solid var(--line);
+    position: sticky; top: 0; z-index: 1;
+  }
+  table.data td { padding: 10px 12px; border-bottom: 1px solid var(--line-2); vertical-align: middle; }
+  table.data tbody tr:last-child td { border-bottom: 0; }
+  table.data tbody tr { transition: background .12s; }
+  table.data tbody tr:hover { background: #f8faff; }
+  table.data tbody tr.clickable { cursor: pointer; }
+  table.data .num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.data th.num { text-align: right; }
+  table.data .strong { font-weight: 700; }
+  table.data .row-num { width: 42px; color: var(--muted); font-weight: 600; }
+  table.data th.row-num { text-align: right; }
+  .rank-badge {
+    display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px;
+    background: #eef2fa; color: var(--navy); font-size: .72rem; font-weight: 800;
+  }
+  .rank-badge.top { background: var(--yellow); }
+  .team-cell { display: flex; align-items: center; gap: 9px; min-width: 190px; }
+  .logo {
+    width: 30px; height: 30px; border-radius: 8px; flex: none; object-fit: contain;
+    background: var(--surface-2); border: 1px solid var(--line-2); padding: 2px;
+  }
+  .logo.lg { width: 46px; height: 46px; border-radius: 11px; }
+  .logo-fallback {
+    display: grid; place-items: center; font-size: .62rem; font-weight: 800; letter-spacing: -.02em;
+    color: var(--navy); background: linear-gradient(160deg, #fffbe0, #eef2fa);
+  }
+  .team-name { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+  .team-name b { font-weight: 700; }
+  .team-name span { font-size: .68rem; color: var(--muted); }
+  .record { font-variant-numeric: tabular-nums; font-weight: 700; }
+  .record .w { color: var(--good); }
+  .record .l { color: var(--bad); }
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px; border-radius: 999px;
+    padding: 2px 8px; font-size: .66rem; font-weight: 700; white-space: nowrap;
+  }
+  .pill.good { background: var(--good-soft); color: var(--good); }
+  .pill.bad { background: var(--bad-soft); color: var(--bad); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.neutral { background: #eef2fa; color: var(--muted); }
+  .pill.blue { background: #e8eefc; color: var(--blue); }
+  .form-dots { display: inline-flex; gap: 3px; }
+  .form-dots i { width: 16px; height: 16px; border-radius: 5px; display: grid; place-items: center; font-style: normal; font-size: .58rem; font-weight: 800; }
+  .form-dots .w { background: var(--good-soft); color: var(--good); }
+  .form-dots .l { background: var(--bad-soft); color: var(--bad); }
+  .form-dots .d { background: #eef2fa; color: var(--muted); }
+
+  /* ── Teams ──────────────────────────────────────────────── */
+  .team-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .team-card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px; box-shadow: 0 1px 2px rgba(0,26,82,.04);
+    display: flex; flex-direction: column; gap: 12px; text-align: left;
+    transition: transform .16s, box-shadow .16s, border-color .16s;
+  }
+  .team-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); border-color: #cfd8ea; }
+  .team-card .tc-top { display: flex; align-items: center; gap: 11px; }
+  .team-card .tc-top .team-name b { font-size: .92rem; }
+  .team-card .tc-record { margin-left: auto; text-align: right; flex: none; }
+  .team-card .tc-record b { display: block; font-size: 1.02rem; }
+  .team-card .tc-record span { font-size: .68rem; color: var(--muted); }
+  .team-card .tc-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .mini-stat { background: var(--surface-2); border-radius: 9px; padding: 7px 9px; }
+  .mini-stat span { display: block; font-size: .62rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 700; }
+  .mini-stat b { font-size: .84rem; }
+  .team-card .tc-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .72rem; color: var(--muted); }
+
+  /* ── Players ────────────────────────────────────────────── */
+  .player-tools { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
+  .player-tools .search { position: relative; flex: 1; min-width: 180px; max-width: 340px; }
+  .player-tools .search input { width: 100%; padding-left: 34px; }
+  .player-tools .search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--muted); pointer-events: none; }
+  .dupr-tag { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .7rem; background: #eef2fa; border-radius: 5px; padding: 1px 5px; color: var(--navy); }
+  .rating { font-variant-numeric: tabular-nums; font-weight: 800; }
+  .rating.na { color: var(--muted-2); font-weight: 500; }
+  .avatar {
+    width: 28px; height: 28px; border-radius: 50%; flex: none;
+    display: grid; place-items: center; font-size: .62rem; font-weight: 800;
+    background: linear-gradient(160deg, #e8eefc, #f7f9fd); color: var(--blue);
+    border: 1px solid #dce4f4;
+  }
+  .player-cell { display: flex; align-items: center; gap: 9px; min-width: 170px; }
+  .player-cell .team-name span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ── Schedule / match rows ──────────────────────────────── */
+  .match-list { display: grid; gap: 0; }
+  .match-row {
+    display: grid; grid-template-columns: 108px minmax(0, 1fr) auto; gap: 12px; align-items: center;
+    padding: 12px 16px; border-bottom: 1px solid var(--line-2); width: 100%;
+    background: transparent; border-left: 0; border-right: 0; border-top: 0; text-align: left;
+    transition: background .12s;
+  }
+  .match-row:last-child { border-bottom: 0; }
+  .match-row:hover { background: #f8faff; }
+  .match-row.compact { grid-template-columns: 78px minmax(0, 1fr) auto; gap: 9px; padding: 10px 14px; }
+  .match-row.compact .match-venue { display: none; }
+  .match-row.compact .match-side { gap: 3px; }
+  .match-date { font-size: .72rem; color: var(--muted); line-height: 1.25; }
+  .match-date b { display: block; font-size: .78rem; color: var(--navy); }
+  .match-teams { display: grid; gap: 4px; min-width: 0; }
+  .match-team { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .match-team .logo { width: 22px; height: 22px; border-radius: 6px; }
+  .match-team span { font-size: .84rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .match-team .score { margin-left: auto; font-weight: 800; font-variant-numeric: tabular-nums; padding-left: 8px; flex: none; }
+  .match-team.winner span { font-weight: 800; }
+  .match-team.loser { opacity: .62; }
+  .match-side { text-align: right; display: grid; gap: 4px; justify-items: end; }
+  .match-venue { font-size: .66rem; color: var(--muted); max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .week-group { border-bottom: 1px solid var(--line); }
+  .week-group:last-child { border-bottom: 0; }
+  .week-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 16px; background: var(--surface-2); border-bottom: 1px solid var(--line-2);
+    font-size: .72rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+  }
+  .week-head .wh-range { font-weight: 500; letter-spacing: 0; text-transform: none; }
+
+  /* ── Empty / skeleton / error ───────────────────────────── */
+  .empty {
+    display: grid; place-items: center; gap: 6px; text-align: center;
+    padding: 44px 20px; color: var(--muted);
+  }
+  .empty .em-icon { width: 46px; height: 46px; border-radius: 14px; background: #eef2fa; display: grid; place-items: center; color: var(--blue); }
+  .empty h3 { margin: 6px 0 0; font-size: .96rem; color: var(--navy); }
+  .empty p { margin: 0; max-width: 430px; font-size: .8rem; }
+  .skeleton { display: grid; gap: 10px; padding: 18px; }
+  .sk-line { height: 12px; border-radius: 6px; background: linear-gradient(90deg, #eef1f7 25%, #f8f9fc 37%, #eef1f7 63%); background-size: 840px 100%; animation: shimmer 1.3s linear infinite; }
+  .sk-line.w40 { width: 40%; } .sk-line.w60 { width: 60%; } .sk-line.w80 { width: 80%; }
+  .error-box {
+    display: flex; gap: 10px; align-items: flex-start;
+    background: var(--bad-soft); border: 1px solid #f6cfcb; color: #7a1a14;
+    border-radius: 12px; padding: 12px 14px; font-size: .8rem;
+  }
+  .error-box b { color: var(--bad); }
+  .error-box button { margin-left: auto; border: 1px solid #e9b6b1; background: #fff; border-radius: 8px; padding: 5px 10px; font-weight: 700; font-size: .74rem; color: var(--bad); flex: none; }
+
+  /* ── Playoff bracket ────────────────────────────────────── */
+  .bracket {
+    display: flex; align-items: stretch; gap: 16px; padding: 2px 2px 8px;
+    overflow-x: auto; -webkit-overflow-scrolling: touch;
+  }
+  .bracket-round { flex: 1 1 214px; min-width: 214px; max-width: 300px; display: flex; flex-direction: column; gap: 10px; }
+  .bracket-round-head {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+    padding: 0 2px 8px; border-bottom: 1px solid var(--line);
+  }
+  .bracket-round-head b { font-size: .8rem; color: var(--navy); }
+  .bracket-round-head span { font-size: .62rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 700; }
+  .bracket-round-body { flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 10px; }
+  .bracket-match {
+    display: block; width: 100%; text-align: left; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 12px; padding: 0; overflow: hidden;
+    box-shadow: 0 1px 2px rgba(0,26,82,.04);
+    transition: border-color .14s, box-shadow .14s, transform .14s;
+  }
+  button.bracket-match:hover { border-color: #cfd8ea; box-shadow: var(--shadow); transform: translateY(-1px); }
+  .bracket-team { display: flex; align-items: center; gap: 8px; padding: 8px 10px; min-height: 42px; }
+  .bracket-team + .bracket-team { border-top: 1px solid var(--line-2); }
+  .bracket-team .logo { width: 24px; height: 24px; border-radius: 6px; }
+  .bracket-team .bt-name {
+    flex: 1; min-width: 0; font-size: .76rem; font-weight: 700; line-height: 1.2;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .bracket-team .bt-seed { flex: none; font-size: .6rem; font-weight: 800; color: var(--muted); background: var(--surface-2); border-radius: 5px; padding: 1px 4px; }
+  .bracket-team .bt-score { flex: none; font-weight: 800; font-variant-numeric: tabular-nums; font-size: .8rem; }
+  .bracket-team.winner { background: #f4f8ff; }
+  .bracket-team.winner .bt-name { color: var(--navy); }
+  .bracket-team.winner .bt-score { color: var(--good); }
+  .bracket-team.tbd .bt-name { color: var(--muted); font-weight: 600; font-style: italic; }
+  .bracket-meta {
+    padding: 5px 10px; border-top: 1px solid var(--line-2); background: var(--surface-2);
+    font-size: .62rem; color: var(--muted); display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+  .bracket-meta b { color: var(--navy); font-weight: 700; }
+  .bracket-note { padding: 10px 2px 0; font-size: .7rem; color: var(--muted); }
+  .champion-banner {
+    display: flex; align-items: center; gap: 10px; margin-top: 12px;
+    background: linear-gradient(135deg, var(--navy), #0a2f8f); color: #fff;
+    border-radius: 12px; padding: 11px 14px;
+  }
+  .champion-banner .cb-label { font-size: .62rem; letter-spacing: .12em; text-transform: uppercase; color: var(--yellow); font-weight: 800; flex: none; }
+  .champion-banner .logo { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.22); }
+  .champion-banner b { font-size: .88rem; }
+  .champion-banner .cb-round { margin-left: auto; font-size: .68rem; color: #c5d0ec; }
+
+  /* ── Team / player detail drawer ────────────────────────── */
+  .drawer { position: fixed; inset: 0; z-index: 200; display: flex; justify-content: flex-end; background: rgba(0, 14, 44, .48); backdrop-filter: blur(3px); }
+  .drawer[hidden] { display: none; }
+  .drawer-panel {
+    width: min(640px, 100%); height: 100%; overflow-y: auto;
+    background: var(--page); box-shadow: -20px 0 60px rgba(0,14,44,.3);
+    display: flex; flex-direction: column;
+  }
+  .drawer-head {
+    position: sticky; top: 0; z-index: 2; background: var(--navy); color: #fff;
+    padding: 16px 18px; display: flex; gap: 12px; align-items: flex-start;
+  }
+  .drawer-head .logo { border-color: rgba(255,255,255,.2); background: rgba(255,255,255,.08); }
+  .drawer-head .dh-text { flex: 1; min-width: 0; }
+  .drawer-head .dh-text h2 { margin: 0; font-size: 1.05rem; line-height: 1.2; }
+  .drawer-head .dh-text p { margin: 3px 0 0; color: #c5d0ec; font-size: .76rem; }
+  .drawer-head .icon-btn { flex: none; }
+  .drawer-body { padding: 16px; display: grid; gap: 14px; }
+  .detail-hero { background: linear-gradient(140deg, var(--navy), #0a2f8f); border-radius: var(--radius); color: #fff; padding: 16px; }
+  .detail-hero .dh-row { display: flex; align-items: center; gap: 10px; }
+  .detail-hero .dh-row .logo { border-color: rgba(255,255,255,.2); background: rgba(255,255,255,.08); }
+  .detail-hero h3 { margin: 0; font-size: 1rem; line-height: 1.2; }
+  .detail-hero p { margin: 2px 0 0; color: #c5d0ec; font-size: .74rem; }
+  .detail-hero .stat-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
+  .detail-hero .stat-strip div { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.11); border-radius: 9px; padding: 8px; text-align: center; }
+  .detail-hero .stat-strip span { display: block; font-size: .6rem; letter-spacing: .07em; text-transform: uppercase; color: #b9c6e8; font-weight: 700; }
+  .detail-hero .stat-strip b { font-size: .95rem; }
+
+  /* ── Scoreboard / scorecard ─────────────────────────────── */
+  .scoreboard { background: linear-gradient(140deg, var(--navy), #0a2f8f); border-radius: var(--radius); color: #fff; padding: 20px; }
+  .scoreboard .sb-status { font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; color: var(--yellow); font-weight: 800; text-align: center; }
+  .scoreboard .sb-grid { display: grid; grid-template-columns: 1fr auto 1fr; gap: 14px; align-items: center; margin-top: 12px; }
+  .scoreboard .sb-team { display: grid; justify-items: center; gap: 7px; text-align: center; min-width: 0; }
+  .scoreboard .sb-team .logo { width: 54px; height: 54px; border-radius: 13px; background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.18); }
+  .scoreboard .sb-team b { font-size: .88rem; line-height: 1.2; }
+  .scoreboard .sb-team span { font-size: .68rem; color: #b9c6e8; }
+  .scoreboard .sb-score { font-size: 2rem; font-weight: 900; letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .scoreboard .sb-score small { font-size: .8rem; font-weight: 600; color: #b9c6e8; margin: 0 3px; }
+  .scoreboard .sb-meta { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; margin-top: 14px; }
+  .scoreboard .sb-meta span { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 4px 10px; font-size: .7rem; color: #dde5f7; }
+  .stat-compare { width: 100%; border-collapse: collapse; font-size: .8rem; }
+  .stat-compare th, .stat-compare td { padding: 8px 10px; border-bottom: 1px solid var(--line-2); text-align: center; }
+  .stat-compare th { font-size: .62rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); background: var(--surface-2); }
+  .stat-compare th:first-child, .stat-compare td:first-child { text-align: left; color: var(--muted); font-weight: 600; }
+  .stat-compare td b { font-size: .84rem; font-variant-numeric: tabular-nums; }
+  .stat-compare tr:last-child td { border-bottom: 0; }
+  .stat-compare .win { color: var(--good); }
+  .round-block { border-top: 1px solid var(--line); }
+  .round-block:first-child { border-top: 0; }
+  .round-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 16px; background: var(--surface-2); font-size: .7rem; font-weight: 800;
+    letter-spacing: .07em; text-transform: uppercase; color: var(--muted);
+  }
+  .game-row { display: grid; grid-template-columns: 74px minmax(0, 1fr) 54px minmax(0, 1fr); gap: 8px; align-items: center; padding: 9px 16px; border-top: 1px solid var(--line-2); }
+  .game-row:first-of-type { border-top: 0; }
+  .game-type { font-size: .6rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .game-type.mixed { color: var(--blue); }
+  .game-type.female { color: #a3347e; }
+  .game-type.male { color: #0f6f8c; }
+  .pair { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: .76rem; }
+  .pair span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pair.away { justify-content: flex-end; text-align: right; }
+  .pair .mini-avatar { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: #eef2fa; color: var(--blue); font-size: .5rem; font-weight: 800; flex: none; }
+  .game-score { text-align: center; font-size: .78rem; font-weight: 800; font-variant-numeric: tabular-nums; background: #f0f3fa; border-radius: 7px; padding: 3px 4px; }
+  .game-score.home-win { background: var(--good-soft); color: var(--good); }
+  .game-score.away-win { background: #fdecea; color: var(--bad); }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: .66rem; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { width: 8px; height: 8px; border-radius: 3px; }
+
+  /* ── Footer ─────────────────────────────────────────────── */
+  .nav-menu {
+    position: relative; display: flex; flex: 0 0 auto;
+  }
+  .nav-menu-panel {
+    position: fixed; top: 0; left: 0; bottom: 0; z-index: 41;
+    width: 288px; max-width: 85vw;
+    padding: 14px 12px;
+    background: var(--surface); border-right: 1px solid var(--line);
+    box-shadow: 4px 0 24px rgba(5, 21, 94, .14);
+    display: flex; flex-direction: column; gap: 4px;
+    overflow-y: auto;
+    transform: translateX(-100%); visibility: hidden;
+    transition: transform .24s ease, visibility 0s linear .24s;
+  }
+  body.nav-open .nav-menu-panel {
+    transform: translateX(0); visibility: visible;
+  }
+  .nav-drawer-head {
+    padding-bottom: 14px; border-bottom: 1px solid var(--line);
+  }
+  .nav-drawer-title {
+    font-size: .84rem; color: var(--navy); font-weight: 700; letter-spacing: -.02em;
+  }
+  .nav-drawer-close {
+    width: 32px; height: 32px; margin-top: 8px; background: transparent; border: 0;
+    cursor: pointer;
+  }
+  .nav-scrim {
+    position: fixed; inset: 0; z-index: 40;
+    background: rgba(5, 21, 94, .45);
+    opacity: 0; visibility: hidden;
+    transition: opacity .24s ease, visibility 0s linear .24s;
+  }
+  body.nav-open .nav-scrim {
+    opacity: 1; visibility: visible;
+  }
+  .nav-scrim[hidden] { display: none; }
+
+  .site-footer {
+    max-width: 1220px; margin: 0 auto; padding: 0 20px 34px;
+    display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px;
+    color: var(--muted); font-size: .74rem; text-align: center;
+  }
+  .site-footer a { color: var(--navy); font-weight: 700; text-decoration: none; border-bottom: 1px solid #c9d2e4; }
+  .site-footer a:hover { color: var(--blue); border-bottom-color: var(--blue); }
+  .site-footer .sep { color: #b3bdd0; }
+
+  /* ── Toast ──────────────────────────────────────────────── */
+  .toast {
+    position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    z-index: 300; background: var(--navy); color: #fff; border-radius: 12px;
+    padding: 10px 16px; font-size: .8rem; box-shadow: 0 12px 30px rgba(0,14,44,.35);
+    max-width: calc(100vw - 40px); text-align: center;
+  }
+  .toast[hidden] { display: none; }
+
+  /* ── Responsive ─────────────────────────────────────────── */
+  @media (max-width: 1020px) {
+    .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 760px) {
+    .app-header-inner { padding: 9px 14px; }
+    .brand-text span { display: none; }
+    .chip-live { display: none; }
+    .page { padding: 14px 12px 56px; }
+    .hero { padding: 19px 17px; border-radius: 18px; }
+    .hero-side { align-items: stretch; width: 100%; }
+    .next-card { min-width: 0; }
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+    .grid.two, .grid.three { grid-template-columns: minmax(0, 1fr); }
+    .toolbar { gap: 8px; }
+    .toolbar .field { flex: 1; min-width: 132px; }
+    select.control { width: 100%; min-width: 0; }
+    .updated { width: 100%; }
+    .team-grid { grid-template-columns: minmax(0, 1fr); }
+    .drawer-panel { width: 100%; }
+    .match-row { grid-template-columns: 74px minmax(0, 1fr); }
+    .match-row .match-side { grid-column: 2; justify-items: start; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .match-venue { max-width: none; }
+    .game-row { grid-template-columns: 52px minmax(0, 1fr) 46px minmax(0, 1fr); gap: 5px; padding: 8px 11px; }
+    .pair { font-size: .7rem; }
+    .scoreboard { padding: 16px 12px; }
+    .scoreboard .sb-team b { font-size: .78rem; }
+    .scoreboard .sb-score { font-size: 1.5rem; }
+    .detail-hero .stat-strip { grid-template-columns: repeat(2, 1fr); }
+    .site-footer { padding-bottom: 24px; }
+  }
+  @media (max-width: 430px) {
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kpi .k-value { font-size: 1.1rem; }
+    .tabs button { padding: 10px 10px 11px; font-size: .8rem; }
+    .seg { width: 100%; }
+    .seg button { flex: 1; padding: 7px 6px; }
+  }
+</style>
+</head>
+<body>
+<header class="app-header">
+  <div class="app-header-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">CPL</div>
+      <div class="brand-text">
+        <strong>CT / MA League</strong>
+        <span>CrossCourt Pickleball</span>
+      </div>
+    </div>
+    <div class="header-spacer"></div>
+    <div class="header-actions">
+      <span class="chip-live" id="liveChip">Live data</span>
+      <button class="icon-btn" id="refreshBtn" type="button" title="Refresh data" aria-label="Refresh data">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      </button>
+      <button class="ghost nav-menu-btn" id="navMenuBtn" type="button"
+              aria-expanded="false" aria-controls="navMenuPanel"
+              title="Open menu" aria-label="Open menu">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h16"></path>
+        </svg>
+        <span class="nav-menu-label">Menu</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="nav-scrim" id="navScrim"></div>
+
+<nav class="nav-menu" id="navMenu">
+  <button class="ghost nav-menu-btn" id="navMenuBtn" type="button"
+          aria-expanded="false" aria-controls="navMenuPanel"
+          title="Open menu" aria-label="Open menu">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+      <path d="M4 7h16M4 12h16M4 17h16"></path>
+    </svg>
+    <span class="nav-menu-label">Menu</span>
+  </button>
+  <nav class="nav-menu-panel" id="navMenuPanel" aria-label="Pages" inert>
+    <div class="nav-drawer-head">
+      <span class="nav-drawer-title">Menu</span>
+      <button class="nav-drawer-close" id="navMenuClose" type="button" aria-label="Close menu">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </div>
+    <a class="nav-menu-item" href="index.html" aria-current="page">
+      <span class="nav-menu-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="17" rx="2"></rect>
+          <path d="M16 2v4M8 2v4M3 10h18"></path>
+        </svg>
+      </span>
+      <span class="nav-menu-text"><b>CourtReserve Watcher</b><small>Court availability</small></span>
+    </a>
+    <a class="nav-menu-item" href="activity.html">
+      <span class="nav-menu-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 3.5-7.1"></path>
+          <path d="M3 4v5h5"></path>
+          <path d="M12 8v4l3 2"></path>
+        </svg>
+      </span>
+      <span class="nav-menu-text"><b>Activity</b><small>Recent roster changes</small></span>
+    </a>
+    <a class="nav-menu-item" href="barcode.html">
+      <span class="nav-menu-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 5v14M7.5 5v14M11 5v9M14.5 5v14M18 5v9M20.5 5v14"></path>
+        </svg>
+      </span>
+      <span class="nav-menu-text"><b>Check-in barcode</b><small>Your member barcode</small></span>
+    </a>
+    <a class="nav-menu-item" href="index.html" aria-current="page">
+      <span class="nav-menu-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="8" r="4"></circle>
+          <path d="M3 21a8 8 0 0 1 12-6.9"></path>
+          <circle cx="17" cy="17" r="3.4"></circle>
+          <path d="m20.4 20.4 2 2"></path>
+        </svg>
+      </span>
+      <span class="nav-menu-text"><b>DUPR lookup</b><small>Ratings &amp; match history</small></span>
+      <span class="nav-menu-check">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+      </span>
+    </a>
+  </nav>
+</nav>
+
+<main class="page">
+  <section class="hero" id="hero" aria-labelledby="heroTitle">
+    <div class="hero-row">
+      <div>
+        <span class="eyebrow"><span class="dot"></span> CrossCourt Pickleball League</span>
+        <h1 id="heroTitle">CT / MA Region</h1>
+        <span class="hero-sub" id="heroSub">Loading the latest season…</span>
+        <div class="hero-meta" id="heroMeta"></div>
+      </div>
+      <div class="hero-side">
+        <div class="next-card" id="nextCard">
+          <div class="nc-label">Next up</div>
+          <div class="nc-teams">Loading schedule…</div>
+          <div class="nc-meta">CT / MA only</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="kpis" id="kpis" aria-label="League summary"></div>
+
+  <div class="toolbar">
+    <div class="field">
+      <label>League type</label>
+      <div class="seg" id="leagueSeg" role="group" aria-label="League type"></div>
+    </div>
+    <div class="field">
+      <label for="divisionSelect">Division</label>
+      <select class="control" id="divisionSelect"></select>
+    </div>
+    <div class="field">
+      <label for="seasonSelect">Season</label>
+      <select class="control" id="seasonSelect"></select>
+    </div>
+    <div class="toolbar-spacer"></div>
+    <span class="updated" id="updated">Not loaded yet</span>
+  </div>
+
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Views"></nav>
+
+  <section class="view" id="view" aria-live="polite">
+    <div class="card"><div class="skeleton"><div class="sk-line w40"></div><div class="sk-line"></div><div class="sk-line w80"></div><div class="sk-line w60"></div></div></div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <span>Data from <a href="https://www.crossclubpickleball.com" target="_blank" rel="noopener noreferrer">CrossCourt Pickleball</a></span>
+  <span class="sep">·</span>
+  <span>Read-only · CT / MA region only</span>
+  <span class="sep">·</span>
+  <span>Powered by <a href="https://dupr.pro" target="_blank" rel="noopener noreferrer">dupr.pro</a></span>
+</footer>
+
+<div class="drawer" id="drawer" hidden role="dialog" aria-modal="true" aria-label="Details">
+  <div class="drawer-panel" id="drawerPanel"></div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+'use strict';
+
+/* ─────────────────────────────────────────────────────────────
+   CPL · CT / MA dashboard
+   Single page, vanilla JS. All reads go through /api/cpl/*, which
+   server.mjs forwards to the public CrossCourt Pickleball API.
+   The public API only emits CORS headers for the CPL site itself,
+   so the local wrapper is required even for a static-looking page.
+   Write endpoints (lineup submit, team code, contact) are never
+   called from this dashboard.
+   ───────────────────────────────────────────────────────────── */
+
+const API_ROOT = '/api/cpl';
+const REGION_NAME = 'CT / MA';
+const REGION_COORDS = { latitude: 41.7658, longitude: -72.6734 };
+
+const LEAGUE_META = {
+  mixed: { label: 'Mixed', prefix: '/v0/api', short: 'Mixed' },
+  gender: { label: 'Gender', prefix: '/gender/v0/api', short: 'Gender' },
+  local: { label: 'Local', prefix: '/local/v0/api', short: 'Local' }
+};
+
+const TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'standings', label: 'Standings' },
+  { id: 'teams', label: 'Teams' },
+  { id: 'players', label: 'Players' },
+  { id: 'schedule', label: 'Schedule' },
+  { id: 'playoffs', label: 'Playoffs' }
+];
+
+const state = {
+  boot: null,
+  league: 'mixed',
+  seasonKey: null,
+  divisionId: null,
+  view: 'overview',
+  matchId: null,
+  divisionData: null,
+  loading: false,
+  loadToken: 0,
+  error: null,
+  fatal: null,
+  updatedAt: null,
+  feed: null,
+  feedDate: null,
+  detail: null,
+  filters: {
+    playerQuery: '',
+    playerTeam: 'all',
+    playerSort: 'rank',
+    playerScope: 'season',
+    standingsScope: 'season',
+    scheduleWeek: 'all',
+    scheduleFilter: 'all'
+  }
+};
+
+/* ── Tiny DOM / format helpers ─────────────────────────────── */
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => (
+
+/* ── Nav menu drawer ──────────────────────────────────────────── */
+const navMenuBtn = $('navMenuBtn');
+const navMenuPanel = $('navMenuPanel');
+const navScrim = $('navScrim');
+const navMenuClose = $('navMenuClose');
+const isNavOpen = () => document.body.classList.contains('nav-open');
+const setNavOpen = (open) => {
+  document.body.classList.toggle('nav-open', open);
+  navMenuBtn.setAttribute('aria-expanded', String(open));
+  navMenuPanel.toggleAttribute('inert', !open);
+  if (open && navMenuClose) navMenuClose.focus({ preventScroll: true });
+  navScrim.toggleAttribute('hidden', !open);
+};
+if (navMenuBtn && navMenuPanel && navScrim && navMenuClose) {
+  navMenuBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    setNavOpen(!isNavOpen());
+  });
+  navMenuClose.addEventListener('click', () => { setNavOpen(false); navMenuBtn.focus(); });
+  navScrim.addEventListener('click', () => { setNavOpen(false); navMenuBtn.focus(); });
+  document.addEventListener('click', (event) => {
+    if (isNavOpen() && !navMenuPanel.contains(event.target) && !navMenuBtn.contains(event.target)) {
+      setNavOpen(false);
+    }
+  });
+}
+/* ────────────────────────────────────────────────────────────── */
+
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+));
+
+const rows = (payload) => {
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.$values)) return payload.$values;
+  return [];
+};
+
+const sum = (list, key) => list.reduce((total, item) => total + (Number(item?.[key]) || 0), 0);
+const avg = (list, key) => {
+  const nums = list.map((item) => Number(item?.[key])).filter((n) => Number.isFinite(n));
+  return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+};
+
+const fullName = (player) => [player?.firstName, player?.lastName].filter(Boolean).join(' ').trim();
+const initials = (name) => String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+const num = (value, digits = 1) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? n.toFixed(digits) : '—';
+};
+const int = (value) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? String(Math.round(n)) : '—';
+};
+const pct = (value) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? `${n.toFixed(n % 1 ? 1 : 0)}%` : '—';
+};
+const signed = (value, digits = 1) => {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return `${n > 0 ? '+' : ''}${n.toFixed(digits)}`;
+};
+
+const seasonKeyOf = (seasonNumber, seasonYear) => `s${seasonNumber}-${seasonYear}`;
+const seasonText = (seasonNumber, seasonYear) => `Season ${seasonNumber} · ${seasonYear}`;
+
+function parseWhen(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function fmtDate(value, { weekday = true } = {}) {
+  const date = parseWhen(value);
+  if (!date) return 'TBD';
+  return date.toLocaleDateString('en-US', {
+    ...(weekday ? { weekday: 'short' } : {}),
+    month: 'short',
+    day: 'numeric'
+  });
+}
+
+function fmtTime(value) {
+  const date = parseWhen(value);
+  if (!date) return '';
+  return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
+function fmtDateTime(value) {
+  const date = parseWhen(value);
+  if (!date) return 'TBD';
+  return `${fmtDate(value)} · ${fmtTime(value)}`;
+}
+
+function todayISO() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function normLocation(value) {
+  return String(value || '').replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
+/* ── API access ────────────────────────────────────────────── */
+function resolveJsonRefs(root) {
+  if (!root || typeof root !== 'object') return root;
+  const byId = new Map();
+  const indexed = new Set();
+
+  const index = (node) => {
+    if (!node || typeof node !== 'object' || indexed.has(node)) return;
+    indexed.add(node);
+    if (node.$id !== undefined && node.$id !== null) byId.set(String(node.$id), node);
+    if (Array.isArray(node)) node.forEach(index);
+    else Object.keys(node).forEach((key) => index(node[key]));
+  };
+  index(root);
+
+  const done = new WeakSet();
+  const resolve = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 24) return node;
+    if (node.$ref !== undefined && node.$id === undefined) {
+      const target = byId.get(String(node.$ref));
+      return target ? resolve(target, depth + 1) : node;
+    }
+    if (done.has(node)) return node;
+    done.add(node);
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i += 1) node[i] = resolve(node[i], depth + 1);
+    } else {
+      for (const key of Object.keys(node)) {
+        node[key] = resolve(node[key], depth + 1);
+      }
+    }
+    return node;
+  };
+  return resolve(root);
+}
+
+async function getJson(path) {
+  const response = await fetch(`${API_ROOT}${path}`, {
+    cache: 'no-store',
+    headers: { accept: 'application/json' }
+  });
+  if (!response.ok) {
+    let message = `HTTP ${response.status}`;
+    try {
+      const body = await response.json();
+      message = body?.message || body?.error || message;
+    } catch { /* body was not JSON */ }
+    throw new Error(message);
+  }
+  return resolveJsonRefs(await response.json());
+}
+
+async function quietJson(path) {
+  try {
+    return await getJson(path);
+  } catch {
+    return null;
+  }
+}
+
+function logoMarkup(logo, name, className = 'logo') {
+  const label = initials(name);
+  if (!logo) {
+    return `<span class="${className} logo-fallback" aria-hidden="true">${esc(label)}</span>`;
+  }
+  const url = `https://www.crossclubpickleball.com/logos/${encodeURIComponent(logo)}.png`;
+  return `<img class="${className}" src="${url}" alt="${esc(label)}" loading="lazy" decoding="async" />`;
+}
+
+function teamLogo(teamLike, fallbackName) {
+  const club = teamLike?.club || teamLike?.homeClub || teamLike?.awayClub || {};
+  return logoMarkup(club.logo || teamLike?.clubLogo, fallbackName || teamLike?.teamName || teamLike?.name || club.name);
+}
+
+function matchupTeam(matchup, side) {
+  const id = side === 'home' ? matchup?.homeTeamId : matchup?.awayTeamId;
+  const name = side === 'home' ? matchup?.homeName : matchup?.awayName;
+  const team = (state.divisionData?.teams || []).find((entry) => entry.teamId === id);
+  return { team: team || (side === 'home' ? matchup?.homeTeam : matchup?.awayTeam) || {}, name };
+}
+
+function statusPill(matchup) {
+  const done = Boolean(matchup?.endResult);
+  if (done) return '<span class="pill good">Final</span>';
+  const when = parseWhen(matchup?.scheduledTime);
+  if (when && when.getTime() < Date.now()) return '<span class="pill warn">Pending</span>';
+  return '<span class="pill neutral">Scheduled</span>';
+}
+
+function winnerSide(matchup) {
+  const result = String(matchup?.endResult || '').toLowerCase();
+  if (result === 'home' || result === 'away') return result;
+  if (!result && Number.isFinite(Number(matchup?.homePoints)) && Number.isFinite(Number(matchup?.awayPoints))) {
+    const home = Number(matchup.homePoints);
+    const away = Number(matchup.awayPoints);
+    if (home > away) return 'home';
+    if (away > home) return 'away';
+  }
+  return null;
+}
+
+function toast(message) {
+  const node = $('#toast');
+  node.textContent = message;
+  node.hidden = false;
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => { node.hidden = true; }, 3600);
+}
+
+/* ── Bootstrap: seasons, regions, clubs ────────────────────── */
+function isCtMaAddress(address) {
+  const text = String(address || '');
+  if (!text) return false;
+  return /(^|[\s,])(CT|MA)(?=[\s,.]|$)/i.test(text) || /connecticut|massachusetts/i.test(text);
+}
+
+function normalizeDivision(division, league, club = null, region = null) {
+  return {
+    id: division.divisionId,
+    name: division.divisionName,
+    seasonNumber: Number(division.seasonNumber),
+    seasonYear: Number(division.seasonYear),
+    seasonKey: seasonKeyOf(division.seasonNumber, division.seasonYear),
+    active: division.active !== false,
+    type: division.divisionType || league,
+    league,
+    region: region?.location || REGION_NAME,
+    clubId: club?.clubId || division.clubId || null,
+    clubName: club?.name || null
+  };
+}
+
+async function fetchLeagueBundle(league) {
+  const { prefix } = LEAGUE_META[league];
+
+  if (league === 'local') {
+    const clubsPayload = await getJson(`${prefix}/clubs`);
+    const clubs = rows(clubsPayload);
+    const divisions = [];
+    for (const club of clubs) {
+      if (!isCtMaAddress(club.address)) continue;
+      for (const division of rows(club.divisions)) {
+        if (division.active === false) continue;
+        divisions.push(normalizeDivision(division, league, club));
+      }
+    }
+    return { divisions: dedupeDivisions(divisions), seasons: seasonsFromDivisions(divisions), clubs };
+  }
+
+  const [seasonsPayload, regionsPayload] = await Promise.all([
+    quietJson(`${prefix}/seasons`),
+    getJson(`${prefix}/regions?latitude=${REGION_COORDS.latitude}&longitude=${REGION_COORDS.longitude}`)
+  ]);
+
+  const region = rows(regionsPayload).find((entry) => normLocation(entry.location) === normLocation(REGION_NAME));
+  const divisions = region
+    ? rows(region.divisions)
+        .filter((division) => division.active !== false)
+        .map((division) => normalizeDivision(division, league, null, region))
+    : [];
+
+  return {
+    divisions: dedupeDivisions(divisions),
+    seasons: seasonsFromPayload(seasonsPayload),
+    region: region || null
+  };
+}
+
+function dedupeDivisions(divisions) {
+  const seen = new Set();
+  return divisions.filter((division) => {
+    if (!division.id || seen.has(division.id)) return false;
+    seen.add(division.id);
+    return true;
+  });
+}
+
+function seasonsFromPayload(payload) {
+  const seen = new Set();
+  return rows(payload)
+    .map((season) => ({
+      seasonNumber: Number(season.seasonNumber),
+      seasonYear: Number(season.seasonYear),
+      active: season.active !== false
+    }))
+    .filter((season) => {
+      const key = seasonKeyOf(season.seasonNumber, season.seasonYear);
+      if (!Number.isFinite(season.seasonNumber) || !Number.isFinite(season.seasonYear) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+function seasonsFromDivisions(divisions) {
+  return seasonsFromPayload({
+    $values: divisions.map((division) => ({
+      seasonNumber: division.seasonNumber,
+      seasonYear: division.seasonYear,
+      active: division.active
+    }))
+  });
+}
+
+async function loadBootstrap() {
+  const [mixed, gender, local] = await Promise.allSettled([
+    fetchLeagueBundle('mixed'),
+    fetchLeagueBundle('gender'),
+    fetchLeagueBundle('local')
+  ]);
+  const boot = {};
+  const failures = [];
+  [['mixed', mixed], ['gender', gender], ['local', local]].forEach(([league, result]) => {
+    if (result.status === 'fulfilled') {
+      boot[league] = result.value;
+    } else {
+      boot[league] = { divisions: [], seasons: [], error: result.reason };
+      failures.push(`${LEAGUE_META[league].label}: ${result.reason?.message || result.reason}`);
+    }
+  });
+  if (!boot.mixed.divisions.length && !boot.gender.divisions.length && !boot.local.divisions.length) {
+    const hasSeasonData = boot.mixed.seasons.length || boot.gender.seasons.length;
+    if (!hasSeasonData) throw new Error(failures[0] || 'Could not reach the CPL API.');
+  }
+  return { boot, failures };
+}
+
+function seasonOptions(league) {
+  const bundle = state.boot?.[league];
+  if (!bundle) return [];
+  const seen = new Map();
+  [...(bundle.seasons || []), ...(bundle.divisions || []).map((division) => ({
+    seasonNumber: division.seasonNumber,
+    seasonYear: division.seasonYear,
+    active: division.active
+  }))].forEach((season) => {
+    const key = seasonKeyOf(season.seasonNumber, season.seasonYear);
+    if (!Number.isFinite(season.seasonNumber) || !Number.isFinite(season.seasonYear) || seen.has(key)) return;
+    seen.set(key, {
+      key,
+      seasonNumber: season.seasonNumber,
+      seasonYear: season.seasonYear,
+      active: season.active !== false,
+      label: seasonText(season.seasonNumber, season.seasonYear)
+    });
+  });
+  return Array.from(seen.values()).sort((a, b) => (b.seasonYear - a.seasonYear) || (b.seasonNumber - a.seasonNumber));
+}
+
+function divisionsFor(league, seasonKey) {
+  return (state.boot?.[league]?.divisions || []).filter((division) => division.seasonKey === seasonKey);
+}
+
+function defaultSeasonKey(league) {
+  const options = seasonOptions(league);
+  const withDivisions = options.find((option) => divisionsFor(league, option.key).length);
+  const active = options.find((option) => option.active);
+  return (withDivisions || active || options[0])?.key || null;
+}
+
+function currentDivision() {
+  return divisionsFor(state.league, state.seasonKey).find((division) => division.id === state.divisionId) || null;
+}
+
+function ensureSelection() {
+  const options = seasonOptions(state.league);
+  if (!options.some((option) => option.key === state.seasonKey)) {
+    state.seasonKey = defaultSeasonKey(state.league);
+  }
+  const divisions = divisionsFor(state.league, state.seasonKey);
+  if (!divisions.some((division) => division.id === state.divisionId)) {
+    state.divisionId = divisions[0]?.id || null;
+  }
+}
+
+/* ── Division data ─────────────────────────────────────────── */
+function pickFeedDate(matchups) {
+  const dates = [...new Set(matchups.map((matchup) => String(matchup?.scheduledTime || '').slice(0, 10)).filter(Boolean))].sort();
+  if (!dates.length) return null;
+  const today = todayISO();
+  return dates.find((date) => date >= today) || dates[dates.length - 1];
+}
+
+async function loadDivision(divisionId, { force = false } = {}) {
+  if (!divisionId) {
+    state.divisionData = null;
+    return;
+  }
+  if (!force && state.divisionData?.id === divisionId && state.divisionData.league === state.league) return;
+
+  const token = ++state.loadToken;
+  const league = state.league;
+  const prefix = LEAGUE_META[league].prefix;
+  state.loading = true;
+  state.error = null;
+
+  const [standings, careerStandings, players, careerPlayers, teams, matchups, playoffs] = await Promise.all([
+    getJson(`${prefix}/divisions/${divisionId}/standings`),
+    quietJson(`${prefix}/divisions/${divisionId}/standings?careerStats=true`),
+    getJson(`${prefix}/divisions/${divisionId}/players`),
+    quietJson(`${prefix}/divisions/${divisionId}/players?careerStats=true`),
+    getJson(`${prefix}/divisions/${divisionId}/teams`),
+    getJson(`${prefix}/divisions/${divisionId}/matchups`),
+    quietJson(`${prefix}/divisions/${divisionId}/matchups?playoffs=true`)
+  ]);
+
+  if (token !== state.loadToken) return;
+
+  const careerStandingsRows = rows(careerStandings);
+  const careerPlayerRows = rows(careerPlayers);
+  const data = {
+    id: divisionId,
+    league,
+    seasonKey: state.seasonKey,
+    standings: rows(standings),
+    careerStandings: careerStandingsRows.length ? careerStandingsRows : rows(standings),
+    careerStandingsAvailable: careerStandingsRows.length > 0,
+    players: rows(players),
+    careerPlayers: careerPlayerRows.length ? careerPlayerRows : rows(players),
+    careerPlayersAvailable: careerPlayerRows.length > 0,
+    teams: rows(teams),
+    matchups: rows(matchups),
+    playoffs: rows(playoffs),
+    loadedAt: new Date()
+  };
+
+  state.divisionData = data;
+  state.feed = null;
+  state.feedDate = pickFeedDate(data.matchups);
+
+  if (state.feedDate) {
+    const feedPayload = await quietJson(`${prefix}/home/date/${state.feedDate}`);
+    if (token === state.loadToken && feedPayload) {
+      state.feed = rows(feedPayload).filter((matchup) => normLocation(matchup.region) === normLocation(REGION_NAME));
+    }
+  }
+
+  if (token !== state.loadToken) return;
+  state.updatedAt = new Date();
+  state.loading = false;
+}
+
+async function selectDivision(divisionId, { force = false } = {}) {
+  state.divisionId = divisionId || null;
+  state.matchId = null;
+  if (state.view === 'match') state.view = 'overview';
+  state.divisionData = null;
+  state.feed = null;
+  state.feedDate = null;
+  state.error = null;
+  state.detail = null;
+  renderShell();
+  if (!divisionId) {
+    renderView();
+    return;
+  }
+  renderLoading();
+  try {
+    await loadDivision(divisionId, { force });
+  } catch (error) {
+    state.error = error;
+  } finally {
+    state.loading = false;
+  }
+  renderShell();
+  renderView();
+}
+
+function setLeague(league) {
+  if (!LEAGUE_META[league] || league === state.league) return;
+  state.league = league;
+  state.seasonKey = defaultSeasonKey(league);
+  state.divisionId = divisionsFor(league, state.seasonKey)[0]?.id || null;
+  state.view = 'overview';
+  state.matchId = null;
+  state.divisionData = null;
+  state.feed = null;
+  state.feedDate = null;
+  state.error = null;
+  state.filters.scheduleWeek = 'all';
+  state.filters.scheduleFilter = 'all';
+  state.filters.playerTeam = 'all';
+  renderShell();
+  if (state.divisionId) selectDivision(state.divisionId);
+  else renderView();
+}
+
+function setSeason(seasonKey) {
+  if (seasonKey === state.seasonKey) return;
+  state.seasonKey = seasonKey;
+  const divisions = divisionsFor(state.league, seasonKey);
+  state.divisionId = divisions[0]?.id || null;
+  state.view = 'overview';
+  state.matchId = null;
+  state.divisionData = null;
+  state.feed = null;
+  state.feedDate = null;
+  state.error = null;
+  state.filters.scheduleWeek = 'all';
+  state.filters.scheduleFilter = 'all';
+  renderShell();
+  if (state.divisionId) selectDivision(state.divisionId);
+  else renderView();
+}
+
+/* ── Shell rendering ───────────────────────────────────────── */
+function renderShell() {
+  const division = currentDivision();
+  const data = state.divisionData;
+  const league = LEAGUE_META[state.league];
+  const seasons = seasonOptions(state.league);
+  const seasonOption = seasons.find((option) => option.key === state.seasonKey);
+
+  $('#heroTitle').textContent = `${REGION_NAME} Region`;
+  $('#heroSub').textContent = division
+    ? `${league.label} league · ${division.name} Division · ${seasonText(division.seasonNumber, division.seasonYear)}`
+    : `${league.label} league · No ${REGION_NAME} division for ${seasonOption?.label || 'this season'}`;
+
+  const teams = data?.teams || [];
+  const players = data?.players || [];
+  const matchups = data?.matchups || [];
+  const completed = matchups.filter((matchup) => matchup.endResult).length;
+  const weeks = new Set(matchups.map((matchup) => matchup.weekNumber).filter((value) => value !== null && value !== undefined));
+  const metaPills = [];
+  if (division) metaPills.push(`<span class="meta-pill">Division <b>${esc(division.name)}</b></span>`);
+  metaPills.push(`<span class="meta-pill">${esc(seasonOption?.label || 'Season TBD')}</span>`);
+  if (data) {
+    metaPills.push(`<span class="meta-pill"><b>${teams.length}</b> teams</span>`);
+    metaPills.push(`<span class="meta-pill"><b>${players.length}</b> players</span>`);
+    metaPills.push(`<span class="meta-pill"><b>${weeks.size}</b> weeks</span>`);
+  }
+  $('#heroMeta').innerHTML = metaPills.join('');
+
+  renderNextCard();
+  renderKpis();
+  renderLeagueSeg();
+  renderSelectors(seasons);
+  renderTabs();
+  $('#updated').textContent = state.loading
+    ? 'Updating…'
+    : state.updatedAt
+      ? `Updated ${state.updatedAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
+      : 'Not loaded yet';
+}
+
+function renderNextCard() {
+  const node = $('#nextCard');
+  const matchups = state.divisionData?.matchups || [];
+  const now = Date.now();
+  const upcoming = matchups
+    .filter((matchup) => !matchup.endResult)
+    .map((matchup) => ({ matchup, when: parseWhen(matchup.scheduledTime) }))
+    .filter((entry) => entry.when && entry.when.getTime() >= now - 3 * 60 * 60 * 1000)
+    .sort((a, b) => a.when - b.when);
+  const played = matchups
+    .filter((matchup) => matchup.endResult)
+    .map((matchup) => ({ matchup, when: parseWhen(matchup.scheduledTime) }))
+    .sort((a, b) => (b.when?.getTime() || 0) - (a.when?.getTime() || 0));
+
+  const entry = upcoming[0] || played[0];
+  if (!entry) {
+    node.innerHTML = `<div class="nc-label">Next up</div><div class="nc-teams">No matchups on the calendar yet</div><div class="nc-meta">${esc(REGION_NAME)} only</div>`;
+    return;
+  }
+  const { matchup } = entry;
+  const isUpcoming = upcoming[0]?.matchup === matchup;
+  node.innerHTML = `
+    <div class="nc-label">${isUpcoming ? 'Next up' : 'Latest result'}</div>
+    <div class="nc-teams">${esc(matchup.homeName)}<br /><span class="muted">vs</span> ${esc(matchup.awayName)}</div>
+    <div class="nc-meta">${esc(fmtDateTime(matchup.scheduledTime))}${matchup.endResult ? ` · ${esc(matchup.homePoints)}–${esc(matchup.awayPoints)}` : ''}</div>
+  `;
+}
+
+function renderKpis() {
+  const data = state.divisionData;
+  const node = $('#kpis');
+  if (!data) {
+    node.innerHTML = [
+      ['Teams', '—', 'Awaiting data'],
+      ['Players', '—', 'Awaiting data'],
+      ['Matchups', '—', 'Awaiting data'],
+      ['Weeks', '—', 'Awaiting data'],
+      ['Avg DUPR', '—', 'Rated players']
+    ].map(([label, value, note]) => `
+      <div class="kpi"><div class="k-label">${label}</div><div class="k-value">${value}</div><div class="k-note">${note}</div></div>
+    `).join('');
+    return;
+  }
+
+  const teams = data.teams;
+  const players = data.players;
+  const matchups = data.matchups;
+  const completed = matchups.filter((matchup) => matchup.endResult).length;
+  const weeks = new Set(matchups.map((matchup) => matchup.weekNumber).filter((value) => value !== null && value !== undefined));
+  const rated = players.filter((player) => Number.isFinite(Number(player.duprRating)) && Number(player.duprRating) > 0);
+  const ratedAvg = avg(rated, 'duprRating');
+  const leader = [...standingsFor('season')].sort(rankSort)[0];
+  const topScorer = [...players].sort((a, b) => (b.winRate || 0) - (a.winRate || 0))[0];
+
+  node.innerHTML = `
+    <div class="kpi"><div class="k-label">Teams</div><div class="k-value">${teams.length}</div><div class="k-note">${leader ? `#1 ${esc(leader.teamName)}` : 'No teams yet'}</div></div>
+    <div class="kpi"><div class="k-label">Players</div><div class="k-value">${players.length}</div><div class="k-note">${topScorer ? `Top win rate · ${esc(fullName(topScorer))}` : 'No players yet'}</div></div>
+    <div class="kpi"><div class="k-label">Matchups played</div><div class="k-value">${completed}<span class="muted" style="font-size:.7em"> / ${matchups.length}</span></div><div class="k-note">${matchups.length - completed} remaining</div></div>
+    <div class="kpi"><div class="k-label">Weeks</div><div class="k-value">${weeks.size}</div><div class="k-note">${weeks.size ? `Week ${Math.min(...weeks)}–${Math.max(...weeks)}` : 'No weeks yet'}</div></div>
+    <div class="kpi accent"><div class="k-label">Avg DUPR</div><div class="k-value">${ratedAvg === null ? '—' : ratedAvg.toFixed(2)}</div><div class="k-note">${rated.length} of ${players.length} rated</div></div>
+  `;
+}
+
+function renderLeagueSeg() {
+  const node = $('#leagueSeg');
+  node.innerHTML = Object.entries(LEAGUE_META).map(([key, meta]) => {
+    const count = state.boot?.[key]?.divisions?.length || 0;
+    return `<button type="button" data-league="${key}" aria-pressed="${state.league === key}">${meta.short}<span class="count">${count}</span></button>`;
+  }).join('');
+}
+
+function renderSelectors(seasons) {
+  const divisionSelect = $('#divisionSelect');
+  const seasonSelect = $('#seasonSelect');
+  const divisions = divisionsFor(state.league, state.seasonKey);
+
+  divisionSelect.innerHTML = divisions.length
+    ? divisions.map((division) => `<option value="${esc(division.id)}">${esc(division.name)} Division${division.clubName ? ` · ${esc(division.clubName)}` : ''}</option>`).join('')
+    : `<option value="">No CT / MA division</option>`;
+  divisionSelect.value = state.divisionId || '';
+  divisionSelect.disabled = !divisions.length;
+
+  seasonSelect.innerHTML = seasons.length
+    ? seasons.map((option) => `<option value="${esc(option.key)}">${esc(option.label)}</option>`).join('')
+    : `<option value="">No seasons</option>`;
+  seasonSelect.value = state.seasonKey || '';
+  seasonSelect.disabled = !seasons.length;
+}
+
+function renderTabs() {
+  const data = state.divisionData;
+  const counts = {
+    standings: data?.teams?.length || 0,
+    teams: data?.teams?.length || 0,
+    players: data?.players?.length || 0,
+    schedule: data?.matchups?.length || 0,
+    playoffs: data?.playoffs?.length || 0
+  };
+  $('#tabs').innerHTML = TABS.map((tab) => `
+    <button type="button" role="tab" data-tab="${tab.id}" aria-selected="${state.view === tab.id}">
+      ${tab.label}${counts[tab.id] ? `<span class="tab-count">${counts[tab.id]}</span>` : ''}
+    </button>
+  `).join('');
+}
+
+/* ── Views ─────────────────────────────────────────────────── */
+function renderLoading() {
+  $('#view').innerHTML = `
+    <div class="card"><div class="skeleton">
+      <div class="sk-line w40"></div><div class="sk-line"></div><div class="sk-line w80"></div><div class="sk-line w60"></div><div class="sk-line w40"></div>
+    </div></div>
+    <div class="card"><div class="skeleton">
+      <div class="sk-line w60"></div><div class="sk-line"></div><div class="sk-line w80"></div>
+    </div></div>
+  `;
+}
+
+function errorView(title, error, action = 'retry') {
+  return `
+    <div class="card"><div class="card-body">
+      <div class="error-box">
+        <div><b>${esc(title)}</b><br />${esc(error?.message || error || 'Unknown error')}</div>
+        <button type="button" data-action="${action}">Try again</button>
+      </div>
+    </div></div>
+  `;
+}
+
+function emptyDivisionView() {
+  const league = LEAGUE_META[state.league];
+  const season = seasonOptions(state.league).find((option) => option.key === state.seasonKey);
+  const other = Object.entries(LEAGUE_META).find(([key, meta]) => key !== state.league && (state.boot?.[key]?.divisions?.length || 0) > 0);
+  return `
+    <div class="card">
+      <div class="empty">
+        <div class="em-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg>
+        </div>
+        <h3>No ${esc(REGION_NAME)} divisions in ${esc(league.label)}</h3>
+        <p>${esc(season?.label || 'This season')} has no ${esc(league.label.toLowerCase())} division in the ${esc(REGION_NAME)} region yet. Standings, teams, players and schedules will appear here as soon as the league publishes them.</p>
+        ${other ? `<button class="link-btn" type="button" data-action="league" data-league="${other[0]}">View ${esc(other[1].label)} league →</button>` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function renderView() {
+  const view = $('#view');
+  if (state.fatal) {
+    view.innerHTML = errorView('Could not load the CPL dashboard', state.fatal, 'reload');
+    return;
+  }
+  if (state.view === 'match' && state.matchId) {
+    renderMatchView();
+    return;
+  }
+  if (!currentDivision()) {
+    view.innerHTML = emptyDivisionView();
+    return;
+  }
+  if (state.error) {
+    view.innerHTML = errorView('Could not load this division', state.error, 'retry');
+    return;
+  }
+  if (!state.divisionData) {
+    renderLoading();
+    return;
+  }
+
+  switch (state.view) {
+    case 'standings': renderStandingsView(); break;
+    case 'teams': renderTeamsView(); break;
+    case 'players': renderPlayersView(); break;
+    case 'schedule': renderScheduleView(); break;
+    case 'playoffs': renderPlayoffsView(); break;
+    default: renderOverviewView(); break;
+  }
+}
+
+async function refreshAll() {
+  if (state.loading) return;
+  const button = $('#refreshBtn');
+  const icon = button.querySelector('svg');
+  icon.classList.add('spin');
+  try {
+    await fetch(`${API_ROOT}/clear`, { cache: 'no-store' }).catch(() => {});
+    state.updatedAt = null;
+    state.divisionData = null;
+    state.error = null;
+    renderShell();
+    if (state.divisionId) {
+      await selectDivision(state.divisionId, { force: true });
+      toast('CT / MA data refreshed');
+    } else {
+      renderView();
+    }
+  } catch (error) {
+    toast(`Refresh failed: ${error.message || error}`);
+  } finally {
+    icon.classList.remove('spin');
+  }
+}
+
+/* ── Shared view pieces ────────────────────────────────────── */
+function standingsFor(scope) {
+  const data = state.divisionData;
+  if (!data) return [];
+  return scope === 'career' ? data.careerStandings : data.standings;
+}
+
+function playersFor(scope) {
+  const data = state.divisionData;
+  if (!data) return [];
+  return scope === 'career' ? data.careerPlayers : data.players;
+}
+
+function rankSort(a, b) {
+  return (Number(a?.ranking) || 999) - (Number(b?.ranking) || 999);
+}
+
+function matchRow(matchup, { showDivision = false, compact = false } = {}) {
+  const winner = winnerSide(matchup);
+  const done = Boolean(matchup.endResult);
+  const homeClass = winner === 'home' ? 'winner' : done && winner ? 'loser' : '';
+  const awayClass = winner === 'away' ? 'winner' : done && winner ? 'loser' : '';
+  const home = matchupTeam(matchup, 'home');
+  const away = matchupTeam(matchup, 'away');
+  return `
+    <button class="match-row${compact ? ' compact' : ''}" type="button" data-action="match" data-id="${esc(matchup.matchupId)}" data-division="${esc(matchup.divisionId)}">
+      <div class="match-date">
+        <b>${esc(fmtDate(matchup.scheduledTime))}</b>
+        ${esc(fmtTime(matchup.scheduledTime))}<br />${matchup.playoffs ? 'Playoffs' : `Wk ${esc(matchup.weekNumber ?? '—')}`}
+      </div>
+      <div class="match-teams">
+        <div class="match-team ${homeClass}">
+          ${teamLogo(home.team, home.name)}
+          <span>${esc(matchup.homeName || 'Home')}</span>
+          ${done ? `<span class="score">${esc(matchup.homePoints)}</span>` : ''}
+        </div>
+        <div class="match-team ${awayClass}">
+          ${teamLogo(away.team, away.name)}
+          <span>${esc(matchup.awayName || 'Away')}</span>
+          ${done ? `<span class="score">${esc(matchup.awayPoints)}</span>` : ''}
+        </div>
+      </div>
+      <div class="match-side">
+        ${statusPill(matchup)}
+        ${showDivision && matchup.division ? `<span class="pill blue">${esc(matchup.division)}</span>` : ''}
+        ${compact ? '' : `<span class="match-venue">${esc(matchup.address || '')}</span>`}
+      </div>
+    </button>
+  `;
+}
+
+function matchListMarkup(list, options = {}) {
+  if (!list.length) return '';
+  return `<div class="match-list">${list.map((matchup) => matchRow(matchup, options)).join('')}</div>`;
+}
+
+function cardEmpty(text) {
+  return `<div class="empty" style="padding:30px 18px"><h3 style="font-size:.85rem">Nothing here yet</h3><p>${esc(text)}</p></div>`;
+}
+
+function compactStandingsTable(list) {
+  return `
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>#</th><th>Team</th><th class="num">Record</th><th class="num">Win%</th><th class="num">Diff</th></tr></thead>
+        <tbody>
+          ${list.map((row) => `
+            <tr class="clickable" data-action="team" data-id="${esc(row.teamId)}">
+              <td><span class="rank-badge ${row.ranking === 1 ? 'top' : ''}">${esc(row.ranking ?? '—')}</span></td>
+              <td><div class="team-cell">${logoMarkup(row.clubLogo, row.teamName)}<div class="team-name"><b>${esc(row.teamName)}</b><span>${esc(row.clubName || '')}</span></div></div></td>
+              <td class="num"><span class="record"><span class="w">${esc(row.wins)}</span>–<span class="l">${esc(row.losses)}</span>${row.draws ? `–${esc(row.draws)}` : ''}</span></td>
+              <td class="num">${pct(row.winPercentage)}</td>
+              <td class="num">${signed(row.teamPointDiff, 0)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function collectClubs() {
+  const map = new Map();
+  for (const team of state.divisionData?.teams || []) {
+    const club = team.club;
+    if (club?.clubId) map.set(club.clubId, club);
+  }
+  for (const club of state.boot?.local?.clubs || []) {
+    if (!isCtMaAddress(club.address)) continue;
+    if (club.clubId) map.set(club.clubId, club);
+  }
+  return [...map.values()].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+}
+
+/* ── Overview ──────────────────────────────────────────────── */
+function renderOverviewView() {
+  const data = state.divisionData;
+  const division = currentDivision();
+  const standings = standingsFor('season');
+  const top = [...standings].sort(rankSort).slice(0, 4);
+  const leaders = playersFor('season')
+    .filter((player) => Number(player.gamesPlayed) > 0)
+    .sort((a, b) => (Number(b.winRate) || 0) - (Number(a.winRate) || 0) || (Number(b.gamesPlayed) || 0) - (Number(a.gamesPlayed) || 0))
+    .slice(0, 5);
+  const matchups = data.matchups;
+  const recent = [...matchups]
+    .filter((matchup) => matchup.endResult)
+    .sort((a, b) => (parseWhen(b.scheduledTime)?.getTime() || 0) - (parseWhen(a.scheduledTime)?.getTime() || 0))
+    .slice(0, 4);
+  const upcoming = [...matchups]
+    .filter((matchup) => !matchup.endResult)
+    .sort((a, b) => (parseWhen(a.scheduledTime)?.getTime() || 0) - (parseWhen(b.scheduledTime)?.getTime() || 0))
+    .slice(0, 4);
+  const feed = state.feed || [];
+  const clubs = collectClubs();
+
+  const feedMarkup = feed.length
+    ? `<div class="match-list">${feed.map((matchup) => matchRow(matchup, { showDivision: true, compact: true })).join('')}</div>`
+    : cardEmpty(`No other ${REGION_NAME} matchups were published for ${fmtDate(state.feedDate) || 'this date'}.`);
+
+  $('#view').innerHTML = `
+    <div class="card">
+      <div class="card-head">
+        <div><h2>Standings snapshot</h2><p>${esc(division.name)} Division · ${esc(seasonText(division.seasonNumber, division.seasonYear))}</p></div>
+        <button class="link-btn" type="button" data-action="tab" data-tab="standings">Full standings →</button>
+      </div>
+      <div class="card-body flush">${compactStandingsTable(top)}</div>
+    </div>
+
+    <div class="grid two">
+      <div class="card">
+        <div class="card-head"><div><h2>Recent results</h2><p>Latest completed matchups</p></div><button class="link-btn" type="button" data-action="tab" data-tab="schedule">Schedule →</button></div>
+        <div class="card-body flush">${recent.length ? matchListMarkup(recent, { compact: true }) : cardEmpty('No completed matchups yet.')}</div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div><h2>Upcoming</h2><p>Next matchups on the calendar</p></div></div>
+        <div class="card-body flush">${upcoming.length ? matchListMarkup(upcoming, { compact: true }) : cardEmpty('The rest of the schedule has not been published.')}</div>
+      </div>
+    </div>
+
+    <div class="grid two">
+      <div class="card">
+        <div class="card-head"><div><h2>Top players</h2><p>Best win rates with games played</p></div><button class="link-btn" type="button" data-action="tab" data-tab="players">All players →</button></div>
+        <div class="card-body flush">
+          ${leaders.length ? `<div class="match-list">${leaders.map((player) => `
+            <button class="match-row" type="button" data-action="player" data-id="${esc(player.playerId)}" style="grid-template-columns:auto minmax(0,1fr) auto">
+              <span class="avatar">${esc(initials(fullName(player)))}</span>
+              <div class="team-name"><b>${esc(fullName(player))}</b><span>${esc(player.teamName || '')}</span></div>
+              <div class="match-side">
+                <span class="rating">${player.duprRating ? Number(player.duprRating).toFixed(2) : '—'}</span>
+                <span class="tiny muted">${pct(player.winRate)} · ${esc(player.wins)}–${esc(player.losses)}</span>
+              </div>
+            </button>
+          `).join('')}</div>` : cardEmpty('Player statistics will appear after the first week.')}
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div><h2>Around ${esc(REGION_NAME)}</h2><p>${state.feedDate ? `Region feed for ${esc(fmtDate(state.feedDate))}` : 'Region feed'}</p></div><span class="pill blue">home/date</span></div>
+        <div class="card-body flush">${feedMarkup}</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><h2>Clubs in the region</h2><p>Venues represented in ${esc(division.name)} · ${esc(seasonText(division.seasonNumber, division.seasonYear))}</p></div><span class="pill neutral">${clubs.length}</span></div>
+      <div class="card-body flush">
+        ${clubs.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Club</th><th>Address</th><th>Contact</th></tr></thead><tbody>
+          ${clubs.map((club) => `
+            <tr>
+              <td><div class="team-cell">${logoMarkup(club.logo, club.name)}<div class="team-name"><b>${esc(club.name)}</b><span>${esc(club.website ? 'Website listed' : 'CPL club')}</span></div></div></td>
+              <td class="small">${esc(club.address || '—')}</td>
+              <td class="small">${club.phone ? esc(club.phone) : ''}${club.phone && club.website ? ' · ' : ''}${club.website ? `<a href="${esc(club.website)}" target="_blank" rel="noopener noreferrer">Site</a>` : (club.phone ? '' : '—')}</td>
+            </tr>
+          `).join('')}
+        </tbody></table></div>` : cardEmpty('No clubs listed for this division.')}
+      </div>
+    </div>
+  `;
+}
+
+/* ── Standings ─────────────────────────────────────────────── */
+function renderStandingsView() {
+  const data = state.divisionData;
+  const division = currentDivision();
+  const scope = state.filters.standingsScope;
+  const list = [...standingsFor(scope)].sort(rankSort);
+  const careerMissing = scope === 'career' && !data.careerStandingsAvailable;
+
+  $('#view').innerHTML = `
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>${esc(division.name)} Division standings</h2>
+          <p>${esc(seasonText(division.seasonNumber, division.seasonYear))} · ${list.length} teams${careerMissing ? ' · career stats unavailable, showing season' : ''}</p>
+        </div>
+        <div class="seg" role="group" aria-label="Standings scope">
+          <button type="button" data-action="standings-scope" data-scope="season" aria-pressed="${scope === 'season'}">Season</button>
+          <button type="button" data-action="standings-scope" data-scope="career" aria-pressed="${scope === 'career'}">Career</button>
+        </div>
+      </div>
+      <div class="card-body flush">
+        ${list.length ? `
+          <div class="table-wrap">
+            <table class="data">
+              <thead>
+                <tr>
+                  <th>#</th><th>Team</th><th class="num">MP</th><th class="num">Record</th><th class="num">Games</th>
+                  <th class="num">Diff</th><th class="num">Win%</th><th class="num">Mixed</th><th class="num">Women</th><th class="num">Men</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${list.map((row) => `
+                  <tr class="clickable" data-action="team" data-id="${esc(row.teamId)}">
+                    <td><span class="rank-badge ${row.ranking === 1 ? 'top' : ''}">${esc(row.ranking ?? '—')}</span></td>
+                    <td><div class="team-cell">${logoMarkup(row.clubLogo, row.teamName)}<div class="team-name"><b>${esc(row.teamName)}</b><span>${esc(row.clubName || '')}</span></div></div></td>
+                    <td class="num">${esc(row.totalGames ?? ((row.wins || 0) + (row.losses || 0) + (row.draws || 0)))}</td>
+                    <td class="num"><span class="record"><span class="w">${esc(row.wins)}</span>–<span class="l">${esc(row.losses)}</span>${row.draws ? `–${esc(row.draws)}` : ''}</span></td>
+                    <td class="num nowrap">${esc(row.gameRecord || '—')}</td>
+                    <td class="num">${signed(row.teamPointDiff, 0)}</td>
+                    <td class="num strong">${pct(row.winPercentage)}</td>
+                    <td class="num nowrap">${esc(row.mixedRecord || '—')}</td>
+                    <td class="num nowrap">${esc(row.womensRecord || '—')}</td>
+                    <td class="num nowrap">${esc(row.mensRecord || '—')}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : cardEmpty('No standings have been published for this division yet.')}
+      </div>
+    </div>
+    <div class="card"><div class="card-body small muted">
+      Record counts matchups; Games counts individual games (mixed, women's and men's). Point differential is total points won minus points allowed. Click a team for its roster and schedule.
+    </div></div>
+  `;
+}
+
+/* ── Teams ─────────────────────────────────────────────────── */
+function renderTeamsView() {
+  const data = state.divisionData;
+  const division = currentDivision();
+  const teams = [...data.teams].sort(rankSort);
+  const statsById = new Map(data.standings.map((row) => [row.teamId, row]));
+
+  $('#view').innerHTML = `
+    <div class="section-title">
+      <div><h2>${esc(division.name)} Division teams</h2><p class="small muted" style="margin:3px 0 0">${teams.length} teams · ${esc(seasonText(division.seasonNumber, division.seasonYear))} · click a team for its roster</p></div>
+      <span class="pill neutral">${teams.length} teams</span>
+    </div>
+    ${teams.length ? `<div class="team-grid">${teams.map((team) => {
+      const stats = statsById.get(team.teamId) || team.statistics || {};
+      const roster = rows(team.playerStats);
+      const captain = roster.find((player) => player.isCaptain);
+      const club = team.club || {};
+      return `
+        <button class="team-card" type="button" data-action="team" data-id="${esc(team.teamId)}">
+          <div class="tc-top">
+            ${logoMarkup(team.clubLogo || club.logo, team.teamName, 'logo lg')}
+            <div class="team-name"><b>${esc(team.teamName)}</b><span>${esc(club.name || team.clubName || '')}</span></div>
+            <div class="tc-record"><b>${esc(stats.record || `${stats.wins || 0}-${stats.losses || 0}`)}</b><span>${pct(stats.winPercentage)} win</span></div>
+          </div>
+          <div class="tc-stats">
+            <div class="mini-stat"><span>Rank</span><b>#${esc(stats.ranking ?? team.ranking ?? '—')}</b></div>
+            <div class="mini-stat"><span>Games</span><b>${esc(stats.gameRecord || '—')}</b></div>
+            <div class="mini-stat"><span>Point diff</span><b>${signed(stats.teamPointDiff, 0)}</b></div>
+          </div>
+          <div class="tc-foot">
+            <span>${roster.length} players${captain ? ` · ${esc(fullName(captain))} (C)` : ''}</span>
+            <span>${esc(club.address || '')}</span>
+          </div>
+        </button>
+      `;
+    }).join('')}</div>` : `<div class="card">${cardEmpty('No teams have been registered for this division yet.')}</div>`}
+  `;
+}
+
+/* ── Players ───────────────────────────────────────────────── */
+state.matchCache = new Map();
+state.matchOrigin = 'overview';
+
+function filteredPlayers() {
+  const query = state.filters.playerQuery.trim().toLowerCase();
+  let list = playersFor(state.filters.playerScope);
+  if (state.filters.playerTeam !== 'all') {
+    list = list.filter((player) => player.teamId === state.filters.playerTeam);
+  }
+  if (query) {
+    list = list.filter((player) => [fullName(player), player.dupr, player.teamName, player.clubName]
+      .join(' ').toLowerCase().includes(query));
+  }
+  const sorters = {
+    rank: rankSort,
+    win: (a, b) => (Number(b.winRate) || 0) - (Number(a.winRate) || 0) || (Number(b.gamesPlayed) || 0) - (Number(a.gamesPlayed) || 0),
+    dupr: (a, b) => (Number(b.duprRating) || 0) - (Number(a.duprRating) || 0),
+    points: (a, b) => (Number(b.pointsPerGame) || 0) - (Number(a.pointsPerGame) || 0),
+    name: (a, b) => fullName(a).localeCompare(fullName(b))
+  };
+  return [...list].sort(sorters[state.filters.playerSort] || rankSort);
+}
+
+function playersTableMarkup(list) {
+  if (!list.length) return cardEmpty('No players match these filters.');
+  return `
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th class="num row-num">#</th><th>Player</th><th>Team</th><th class="num">DUPR</th><th class="num">W–L</th><th class="num">Win%</th><th class="num">GP</th><th class="num">PPG</th><th class="num">Rank</th><th class="num">SOO</th></tr>
+        </thead>
+        <tbody>
+          ${list.map((player, index) => {
+            const name = fullName(player);
+            const rating = Number(player.duprRating);
+            return `
+              <tr class="clickable" data-action="player" data-id="${esc(player.playerId)}">
+                <td class="num row-num">${index + 1}</td>
+                <td>
+                  <div class="player-cell">
+                    <span class="avatar">${esc(initials(name))}</span>
+                    <div class="team-name">
+                      <b>${esc(name)}${player.isCaptain ? ' <span class="pill warn">C</span>' : ''}${player.isSub ? ' <span class="pill neutral">Sub</span>' : ''}</b>
+                      <span>${player.dupr ? `<span class="dupr-tag">${esc(player.dupr)}</span>` : ''}${player.gender ? ` ${esc(player.gender)}` : ''}</span>
+                    </div>
+                  </div>
+                </td>
+                <td><div class="team-name"><b>${esc(player.teamName || '—')}</b><span>${esc(player.clubName || '')}</span></div></td>
+                <td class="num"><span class="rating ${rating > 0 ? '' : 'na'}">${rating > 0 ? rating.toFixed(2) : '—'}</span></td>
+                <td class="num"><span class="record"><span class="w">${esc(player.wins)}</span>–<span class="l">${esc(player.losses)}</span></span></td>
+                <td class="num strong">${pct(player.winRate)}</td>
+                <td class="num">${esc(player.gamesPlayed ?? 0)}</td>
+                <td class="num">${num(player.pointsPerGame, 1)}</td>
+                <td class="num">#${esc(player.ranking ?? '—')}</td>
+                <td class="num">${num(player.strengthOfOpponent, 1)}</td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderPlayersTable() {
+  const wrap = $('#playersTableWrap');
+  if (!wrap) return;
+  const list = filteredPlayers();
+  wrap.innerHTML = `${playersTableMarkup(list)}`;
+}
+
+function renderPlayersView() {
+  const data = state.divisionData;
+  const division = currentDivision();
+  const teams = [...data.teams].sort((a, b) => String(a.teamName).localeCompare(String(b.teamName)));
+  const scope = state.filters.playerScope;
+  const careerMissing = scope === 'career' && !data.careerPlayersAvailable;
+  const list = filteredPlayers();
+
+  $('#view').innerHTML = `
+    <div class="card">
+      <div class="card-head">
+        <div><h2>${esc(division.name)} Division players</h2><p><span id="playerCount">${list.length}</span> shown${careerMissing ? ' · career stats unavailable, showing season' : ''}</p></div>
+        <div class="seg" role="group" aria-label="Player stats scope">
+          <button type="button" data-action="player-scope" data-scope="season" aria-pressed="${scope === 'season'}">Season</button>
+          <button type="button" data-action="player-scope" data-scope="career" aria-pressed="${scope === 'career'}">Career</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="player-tools">
+          <div class="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.2-3.2"/></svg>
+            <input class="control" id="playerSearch" type="search" placeholder="Search name, DUPR or team…" value="${esc(state.filters.playerQuery)}" aria-label="Search players" />
+          </div>
+          <div class="field">
+            <label for="playerTeam">Team</label>
+            <select class="control" id="playerTeam">
+              <option value="all">All teams</option>
+              ${teams.map((team) => `<option value="${esc(team.teamId)}" ${state.filters.playerTeam === team.teamId ? 'selected' : ''}>${esc(team.teamName)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="playerSort">Sort</label>
+            <select class="control" id="playerSort">
+              <option value="rank" ${state.filters.playerSort === 'rank' ? 'selected' : ''}>Ranking</option>
+              <option value="win" ${state.filters.playerSort === 'win' ? 'selected' : ''}>Win rate</option>
+              <option value="dupr" ${state.filters.playerSort === 'dupr' ? 'selected' : ''}>DUPR rating</option>
+              <option value="points" ${state.filters.playerSort === 'points' ? 'selected' : ''}>Points per game</option>
+              <option value="name" ${state.filters.playerSort === 'name' ? 'selected' : ''}>Name</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="card-body flush" id="playersTableWrap">${playersTableMarkup(list)}</div>
+    </div>
+    <div class="card"><div class="card-body small muted">
+      DUPR ratings are only shown when the league publishes one. Win% and games are for the ${esc(scope)} window. Click any player for a full stat card.
+    </div></div>
+  `;
+}
+
+/* ── Schedule ──────────────────────────────────────────────── */
+function scheduleList() {
+  const data = state.divisionData;
+  let list = [...data.matchups];
+  const filter = state.filters.scheduleFilter;
+  if (filter === 'results') list = list.filter((matchup) => matchup.endResult);
+  if (filter === 'upcoming') list = list.filter((matchup) => !matchup.endResult);
+  if (state.filters.scheduleWeek !== 'all') {
+    list = list.filter((matchup) => String(matchup.weekNumber) === String(state.filters.scheduleWeek));
+  }
+  return list.sort((a, b) => (parseWhen(a.scheduledTime)?.getTime() || 0) - (parseWhen(b.scheduledTime)?.getTime() || 0));
+}
+
+function renderScheduleView() {
+  const data = state.divisionData;
+  const division = currentDivision();
+  const weeks = [...new Set(data.matchups.map((matchup) => matchup.weekNumber).filter((value) => value !== null && value !== undefined))]
+    .sort((a, b) => Number(a) - Number(b));
+  const list = scheduleList();
+  const groups = new Map();
+  for (const matchup of list) {
+    const key = matchup.weekNumber ?? '—';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(matchup);
+  }
+  const feed = state.feed || [];
+
+  const groupMarkup = [...groups.entries()].sort((a, b) => Number(a[0]) - Number(b[0])).map(([week, items]) => {
+    const times = items.map((item) => parseWhen(item.scheduledTime)).filter(Boolean);
+    const range = times.length
+      ? `${fmtDate(items[0].scheduledTime)}${items.length > 1 && fmtDate(items[items.length - 1].scheduledTime) !== fmtDate(items[0].scheduledTime) ? ` – ${fmtDate(items[items.length - 1].scheduledTime)}` : ''}`
+      : '';
+    return `
+      <div class="week-group">
+        <div class="week-head"><span>Week ${esc(week)}</span><span class="wh-range">${esc(range)} · ${items.length} matchup${items.length === 1 ? '' : 's'}</span></div>
+        ${matchListMarkup(items)}
+      </div>
+    `;
+  }).join('');
+
+  $('#view').innerHTML = `
+    <div class="card">
+      <div class="card-head">
+        <div><h2>${esc(division.name)} Division schedule</h2><p>${list.length} matchups · ${esc(seasonText(division.seasonNumber, division.seasonYear))}</p></div>
+        <div class="seg" role="group" aria-label="Schedule filter">
+          <button type="button" data-action="schedule-filter" data-filter="all" aria-pressed="${state.filters.scheduleFilter === 'all'}">All</button>
+          <button type="button" data-action="schedule-filter" data-filter="upcoming" aria-pressed="${state.filters.scheduleFilter === 'upcoming'}">Upcoming</button>
+          <button type="button" data-action="schedule-filter" data-filter="results" aria-pressed="${state.filters.scheduleFilter === 'results'}">Results</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="player-tools">
+          <div class="field">
+            <label for="scheduleWeek">Week</label>
+            <select class="control" id="scheduleWeek">
+              <option value="all">All weeks</option>
+              ${weeks.map((week) => `<option value="${esc(week)}" ${String(state.filters.scheduleWeek) === String(week) ? 'selected' : ''}>Week ${esc(week)}</option>`).join('')}
+            </select>
+          </div>
+          <span class="small muted">${list.filter((matchup) => matchup.endResult).length} final · ${list.filter((matchup) => !matchup.endResult).length} scheduled</span>
+        </div>
+      </div>
+      <div class="card-body flush">${groupMarkup || cardEmpty('No matchups match these filters.')}</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><h2>Region feed</h2><p>${state.feedDate ? `All ${esc(REGION_NAME)} matchups on ${esc(fmtDate(state.feedDate))}` : `All ${esc(REGION_NAME)} matchups`}</p></div><span class="pill blue">home/date</span></div>
+      <div class="card-body flush">${feed.length ? `<div class="match-list">${feed.map((matchup) => matchRow(matchup, { showDivision: true, compact: true })).join('')}</div>` : cardEmpty(`No other ${REGION_NAME} matchups were published for this date.`)}</div>
+    </div>
+  `;
+}
+
+/* ── Playoffs ──────────────────────────────────────────────── */
+const PLAYOFF_ROUND_LABELS = ['Round of 16', 'Quarterfinals', 'Semifinals', 'Championship'];
+const BYE_TEAM_ID = '00000000-0000-0000-0000-000000000000';
+
+function playoffRounds(list = state.divisionData?.playoffs || []) {
+  const weeks = [...new Set(list.map((matchup) => Number(matchup.weekNumber)).filter(Number.isFinite))].sort((a, b) => a - b);
+  // The opening round is sized by how many matchups share the first week: 8 → RO16,
+  // 4 → quarterfinals, 2 → semifinals, 1 → championship. This mirrors the CPL bracket.
+  const firstWeek = weeks[0];
+  const firstCount = list.filter((matchup) => Number(matchup.weekNumber) === firstWeek).length;
+  const start = Math.max(0, Math.min(PLAYOFF_ROUND_LABELS.length - 1, 3 - Math.floor(Math.log2(Math.max(1, firstCount)))));
+  return weeks.map((week, index) => {
+    const roundIndex = Math.min(PLAYOFF_ROUND_LABELS.length - 1, start + index);
+    return {
+      week,
+      label: PLAYOFF_ROUND_LABELS[roundIndex],
+      matches: list
+        .filter((matchup) => Number(matchup.weekNumber) === week)
+        .sort((a, b) => (Number(a.playoffGame) || 0) - (Number(b.playoffGame) || 0))
+    };
+  });
+}
+
+function playoffRoundLabel(matchup) {
+  if (!matchup?.playoffs) return null;
+  return playoffRounds().find((round) => Number(round.week) === Number(matchup.weekNumber))?.label || 'Playoffs';
+}
+
+function bracketSide(matchup, side) {
+  const id = side === 'home' ? matchup.homeTeamId : matchup.awayTeamId;
+  const team = matchupTeam(matchup, side);
+  const bye = String(id) === BYE_TEAM_ID;
+  const name = (side === 'home' ? matchup.homeName : matchup.awayName) || team.team?.teamName || team.team?.name || 'TBD';
+  const seed = side === 'home' ? matchup.homePodRanking : matchup.awayPodRanking;
+  const points = side === 'home' ? matchup.homePoints : matchup.awayPoints;
+  const winner = winnerSide(matchup) === side;
+  const done = Boolean(matchup.endResult);
+  return `
+    <div class="bracket-team${winner ? ' winner' : ''}${bye || !id ? ' tbd' : ''}">
+      ${bye ? '' : teamLogo(team.team, name)}
+      <span class="bt-name">${esc(bye ? 'Bye' : name)}</span>
+      ${seed ? `<span class="bt-seed">#${esc(seed)}</span>` : ''}
+      <span class="bt-score">${done && !bye ? esc(points) : '–'}</span>
+    </div>
+  `;
+}
+
+function bracketMatchMarkup(matchup) {
+  const done = Boolean(matchup.endResult);
+  const when = parseWhen(matchup.scheduledTime);
+  const status = done ? 'Final' : when && when.getTime() < Date.now() ? 'Pending' : 'Scheduled';
+  const body = `
+    ${bracketSide(matchup, 'home')}
+    ${bracketSide(matchup, 'away')}
+    <div class="bracket-meta">
+      <span>${status}</span>
+      <b>${esc(fmtDate(matchup.scheduledTime) || '')}${matchup.scheduledTime ? ` · ${esc(fmtTime(matchup.scheduledTime))}` : ''}</b>
+    </div>
+  `;
+  if (!matchup.matchupId) return `<div class="bracket-match">${body}</div>`;
+  return `
+    <button class="bracket-match" type="button" data-action="match" data-id="${esc(matchup.matchupId)}" data-division="${esc(matchup.divisionId)}" aria-label="${esc(`Open ${matchup.homeName || 'home'} vs ${matchup.awayName || 'away'} scorecard`)}">
+      ${body}
+    </button>
+  `;
+}
+
+function playoffChampion(rounds) {
+  const finalRound = rounds.find((round) => round.label === 'Championship');
+  if (!finalRound) return null;
+  const final = finalRound.matches.find((matchup) => winnerSide(matchup));
+  if (!final) return null;
+  const side = winnerSide(final);
+  const team = matchupTeam(final, side);
+  const name = (side === 'home' ? final.homeName : final.awayName) || team.team?.teamName || team.team?.name || 'Champion';
+  return { name, team: team.team, round: finalRound.label };
+}
+
+function renderPlayoffsView() {
+  const data = state.divisionData;
+  const division = currentDivision();
+  const list = data.playoffs || [];
+  const rounds = playoffRounds(list);
+  const champion = playoffChampion(rounds);
+  const played = list.filter((matchup) => matchup.endResult).length;
+  const divisionLabel = `${division.name} Division · ${seasonText(division.seasonNumber, division.seasonYear)}`;
+
+  if (!list.length) {
+    $('#view').innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <div><h2>Playoffs</h2><p>${esc(divisionLabel)}</p></div>
+          <span class="pill neutral">Not published</span>
+        </div>
+        <div class="card-body">
+          <div class="empty">
+            <div class="em-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v4a5 5 0 0 1-10 0z"/><path d="M7 5H4v2a4 4 0 0 0 4 4"/><path d="M17 5h3v2a4 4 0 0 1-4 4"/></svg>
+            </div>
+            <h3>No playoff bracket yet</h3>
+            <p>The league has not published playoff matchups for this division. When it does, the bracket will appear here automatically with seeds, rounds, scores and links to every scorecard.</p>
+            <button class="link-btn" type="button" data-action="tab" data-tab="schedule">View the regular-season schedule →</button>
+          </div>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const bracket = rounds.map((round) => `
+    <div class="bracket-round">
+      <div class="bracket-round-head"><b>${esc(round.label)}</b><span>${round.matches.length} ${round.matches.length === 1 ? 'match' : 'matches'}</span></div>
+      <div class="bracket-round-body">${round.matches.map(bracketMatchMarkup).join('')}</div>
+    </div>
+  `).join('');
+
+  const championMarkup = champion ? `
+    <div class="champion-banner">
+      <span class="cb-label">Champion</span>
+      ${teamLogo(champion.team, champion.name)}
+      <b>${esc(champion.name)}</b>
+      <span class="cb-round">${esc(champion.round)}</span>
+    </div>
+  ` : '';
+
+  $('#view').innerHTML = `
+    <div class="card">
+      <div class="card-head">
+        <div><h2>Playoff bracket</h2><p>${esc(divisionLabel)}</p></div>
+        <span class="pill ${champion ? 'good' : 'blue'}">${list.length} matchups</span>
+      </div>
+      <div class="card-body">
+        <div class="bracket">${bracket}</div>
+        ${championMarkup}
+        <div class="bracket-note">${played} of ${list.length} playoff matchups played. Rounds read left to right — tap any matchup for its scorecard.</div>
+      </div>
+    </div>
+  `;
+}
+
+/* ── Match scorecard ───────────────────────────────────────── */
+async function openMatch(matchId, divisionId = state.divisionId) {
+  if (state.view !== 'match') state.matchOrigin = state.view;
+  if (divisionId && divisionId !== state.divisionId) {
+    const target = (state.boot?.[state.league]?.divisions || []).find((division) => division.id === divisionId);
+    if (target) {
+      state.league = target.league;
+      state.seasonKey = target.seasonKey;
+      state.divisionId = target.id;
+      state.divisionData = null;
+      state.error = null;
+      state.view = 'match';
+      state.matchId = matchId;
+      renderShell();
+      renderLoading();
+      try {
+        await loadDivision(target.id);
+      } catch (error) {
+        state.error = error;
+      }
+      renderShell();
+      if (!state.error) renderMatchView();
+      return;
+    }
+  }
+  state.view = 'match';
+  state.matchId = matchId;
+  renderShell();
+  renderMatchView();
+}
+
+async function loadMatchDetail(matchId) {
+  const cached = state.matchCache.get(matchId);
+  if (cached) return cached;
+  const prefix = LEAGUE_META[state.league].prefix;
+  const divisionId = state.divisionId;
+  const [detail, lineupsPayload] = await Promise.all([
+    getJson(`${prefix}/divisions/${divisionId}/matchups/${matchId}`),
+    quietJson(`${prefix}/matchup/${matchId}/lineups`)
+  ]);
+  const lineupRows = rows(lineupsPayload?.lineups).length
+    ? rows(lineupsPayload.lineups)
+    : rows(detail.lineups?.lineups);
+  const summary = state.divisionData?.matchups.find((matchup) => matchup.matchupId === matchId);
+  const value = {
+    detail,
+    matchup: detail.matchup || summary,
+    lineups: lineupRows,
+    playerStats: rows(detail.matchupPlayerStats),
+    teamStats: detail.teamStatistics || null,
+    penalties: rows(detail.penalties)
+  };
+  state.matchCache.set(matchId, value);
+  return value;
+}
+
+function matchPlayerMap(cache) {
+  const map = new Map();
+  for (const player of state.divisionData?.players || []) map.set(player.playerId, player);
+  for (const player of cache.playerStats || []) {
+    if (player.playerId) map.set(player.playerId, { ...map.get(player.playerId), ...player });
+  }
+  return map;
+}
+
+function gamePair(map, id1, id2) {
+  const names = [id1, id2].map((id) => {
+    const player = map.get(id);
+    return player ? fullName(player) : null;
+  }).filter(Boolean);
+  return names.length ? names.join(' / ') : 'Not published';
+}
+
+function scorecardMarkup(cache) {
+  const map = matchPlayerMap(cache);
+  const lines = [...(cache.lineups || [])];
+  if (!lines.length) return cardEmpty('Lineups have not been published for this matchup yet.');
+
+  const order = { mixed: 0, female: 1, male: 2 };
+  const labels = { mixed: 'Mixed doubles', female: "Women's doubles", male: "Men's doubles" };
+  const types = [...new Set(lines.map((game) => game.matchType || 'mixed'))]
+    .sort((a, b) => (order[a] ?? 9) - (order[b] ?? 9));
+
+  return types.map((type) => {
+    const games = lines
+      .filter((game) => (game.matchType || 'mixed') === type)
+      .sort((a, b) => (Number(a.gameNumber) || 0) - (Number(b.gameNumber) || 0));
+    return `
+      <div class="card">
+        <div class="card-head"><div><h2>${esc(labels[type] || type)}</h2><p>${games.length} games · home pair vs away pair</p></div><span class="pill ${type === 'mixed' ? 'blue' : type === 'female' ? 'warn' : 'neutral'}">${esc(type)}</span></div>
+        <div class="card-body flush">
+          ${games.map((game) => {
+            const home = Number(game.homeScore);
+            const away = Number(game.awayScore);
+            const resultClass = home > away ? 'home-win' : away > home ? 'away-win' : '';
+            const round = Math.floor((Number(game.gameNumber) || 0) / 8) + 1;
+            return `
+              <div class="game-row">
+                <div class="game-type ${esc(type)}">R${round} · G${(Number(game.gameNumber) || 0) + 1}</div>
+                <div class="pair"><span>${esc(gamePair(map, game.homePlayerId1, game.homePlayerId2))}</span></div>
+                <div class="game-score ${resultClass}">${esc(game.homeScore)}–${esc(game.awayScore)}</div>
+                <div class="pair away"><span>${esc(gamePair(map, game.awayPlayerId1, game.awayPlayerId2))}</span></div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function compareRow(label, home, away, formatter = (value) => esc(value ?? '—')) {
+  const h = Number(home);
+  const a = Number(away);
+  const homeWin = Number.isFinite(h) && Number.isFinite(a) && h > a;
+  const awayWin = Number.isFinite(h) && Number.isFinite(a) && a > h;
+  return `<tr><td>${esc(label)}</td><td class="${homeWin ? 'win' : ''}"><b>${formatter(home)}</b></td><td class="${awayWin ? 'win' : ''}"><b>${formatter(away)}</b></td></tr>`;
+}
+
+function renderMatchView() {
+  const view = $('#view');
+  const origin = state.matchOrigin || 'schedule';
+  const originLabel = (TABS.find((tab) => tab.id === origin) || TABS[0]).label;
+  const back = `<div class="section-title"><button class="link-btn" type="button" data-action="back">← Back to ${esc(originLabel)}</button></div>`;
+
+  if (!state.divisionData) {
+    view.innerHTML = `${back}<div class="card"><div class="skeleton"><div class="sk-line w40"></div><div class="sk-line"></div><div class="sk-line w80"></div></div></div>`;
+    return;
+  }
+
+  const cache = state.matchCache.get(state.matchId);
+  if (!cache) {
+    view.innerHTML = `${back}<div class="card"><div class="skeleton"><div class="sk-line w40"></div><div class="sk-line"></div><div class="sk-line w80"></div><div class="sk-line w60"></div></div></div>`;
+    loadMatchDetail(state.matchId)
+      .then(() => {
+        if (state.view === 'match' && state.matchId && !state.matchCache.get(state.matchId)?.error) renderMatchView();
+      })
+      .catch((error) => {
+        if (state.view !== 'match') return;
+        view.innerHTML = `${back}${errorView('Could not load this scorecard', error, 'match-retry')}`;
+      });
+    return;
+  }
+
+  const { matchup, detail, teamStats, penalties } = cache;
+  const done = Boolean(matchup?.endResult);
+  const winner = winnerSide(matchup);
+  const homeStats = teamStats?.homeTeam || {};
+  const awayStats = teamStats?.awayTeam || {};
+  const homeName = matchup?.homeName || matchup?.homeTeam?.teamName || 'Home team';
+  const awayName = matchup?.awayName || matchup?.awayTeam?.teamName || 'Away team';
+  const homeSide = matchupTeam(matchup, 'home');
+  const awaySide = matchupTeam(matchup, 'away');
+  const division = currentDivision();
+
+  const statsRows = [
+    compareRow('Points', homeStats.totalPointsWon ?? matchup?.homePoints, awayStats.totalPointsWon ?? matchup?.awayPoints),
+    compareRow('Games won', homeStats.finalScore ?? homeStats.totalWins, awayStats.finalScore ?? awayStats.totalWins),
+    compareRow('Win %', homeStats.winPercentage, awayStats.winPercentage, pct),
+    compareRow('Mixed wins', homeStats.mixedWins, awayStats.mixedWins),
+    compareRow("Women's wins", homeStats.womensWins, awayStats.womensWins),
+    compareRow("Men's wins", homeStats.mensWins, awayStats.mensWins),
+    compareRow('Clutch wins', homeStats.clutchWins, awayStats.clutchWins)
+  ].join('');
+
+  const playerRows = [...cache.playerStats].sort((a, b) => (Number(b.wins) || 0) - (Number(a.wins) || 0) || (Number(b.pointsWon) || 0) - (Number(a.pointsWon) || 0));
+
+  view.innerHTML = `
+    ${back}
+    <div class="scoreboard">
+      <div class="sb-status">${done ? 'Final' : 'Scheduled'} · ${matchup?.playoffs ? `Playoffs · ${esc(playoffRoundLabel(matchup))}` : `Week ${esc(matchup?.weekNumber ?? '—')}`}</div>
+      <div class="sb-grid">
+        <div class="sb-team">
+          ${teamLogo(homeSide.team, homeName)}
+          <b>${esc(homeName)}</b>
+          <span>${winner === 'home' ? 'Winner' : done ? 'Home' : 'Home'}</span>
+        </div>
+        <div class="sb-score">${done ? esc(matchup.homePoints) : '–'}<small>–</small>${done ? esc(matchup.awayPoints) : '–'}</div>
+        <div class="sb-team">
+          ${teamLogo(awaySide.team, awayName)}
+          <b>${esc(awayName)}</b>
+          <span>${winner === 'away' ? 'Winner' : done ? 'Away' : 'Away'}</span>
+        </div>
+      </div>
+      <div class="sb-meta">
+        <span>${esc(fmtDateTime(matchup?.scheduledTime))}</span>
+        ${matchup?.address ? `<span>${esc(matchup.address)}</span>` : ''}
+        ${division ? `<span>${esc(division.name)} Division</span>` : ''}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div><h2>Team comparison</h2><p>Published team totals for this matchup</p></div><span class="pill ${done ? 'good' : 'neutral'}">${done ? 'Final' : 'Not played'}</span></div>
+      <div class="card-body flush">
+        <table class="stat-compare">
+          <thead><tr><th>Stat</th><th>${esc(homeName)}</th><th>${esc(awayName)}</th></tr></thead>
+          <tbody>${statsRows}</tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section-title">
+      <h2>Scorecard</h2>
+      <div class="legend">
+        <span><i style="background:var(--good-soft)"></i> home game</span>
+        <span><i style="background:#fdecea"></i> away game</span>
+      </div>
+    </div>
+    ${scorecardMarkup(cache)}
+
+    <div class="card">
+      <div class="card-head"><div><h2>Player stats</h2><p>${playerRows.length} players in this matchup</p></div><span class="pill neutral">${playerRows.length}</span></div>
+      <div class="card-body flush">
+        ${playerRows.length ? `
+          <div class="table-wrap">
+            <table class="data">
+              <thead><tr><th>Player</th><th>Side</th><th class="num">W–L</th><th class="num">Win%</th><th class="num">Points</th><th class="num">PPG</th><th class="num">Rank</th></tr></thead>
+              <tbody>
+                ${playerRows.map((player) => {
+                  const side = player.teamId === matchup?.homeTeamId ? 'Home' : player.teamId === matchup?.awayTeamId ? 'Away' : '—';
+                  return `
+                    <tr class="clickable" data-action="player" data-id="${esc(player.playerId)}">
+                      <td><div class="player-cell"><span class="avatar">${esc(initials(fullName(player)))}</span><div class="team-name"><b>${esc(fullName(player))}</b><span>${esc(player.dupr || '')}</span></div></div></td>
+                      <td><span class="pill ${side === 'Home' ? 'blue' : 'neutral'}">${esc(side)}</span></td>
+                      <td class="num"><span class="record"><span class="w">${esc(player.wins)}</span>–<span class="l">${esc(player.losses)}</span></span></td>
+                      <td class="num strong">${pct(player.winRate)}</td>
+                      <td class="num">${esc(player.pointsWon ?? 0)}</td>
+                      <td class="num">${num(player.pointsPerGame, 1)}</td>
+                      <td class="num">#${esc(player.ranking ?? '—')}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : cardEmpty('No player stats were published for this matchup.')}
+      </div>
+    </div>
+
+    ${penalties.length ? `
+      <div class="card">
+        <div class="card-head"><div><h2>Penalties</h2><p>Recorded by the league</p></div><span class="pill bad">${penalties.length}</span></div>
+        <div class="card-body small">
+          ${penalties.map((penalty) => Object.entries(penalty)
+            .filter(([key]) => !key.startsWith('$'))
+            .map(([key, value]) => `<b>${esc(key)}</b>: ${esc(value ?? '—')}`)
+            .join(' · ')).join('<br />')}
+        </div>
+      </div>
+    ` : ''}
+
+    <div class="card"><div class="card-body small muted">
+      Scorecard lines come from the matchup result and /matchup/{id}/lineups. Team totals come from /divisions/{division}/matchups/{matchup}. Values are shown exactly as published; no scores are inferred.
+    </div></div>
+  `;
+}
+
+/* ── Detail drawers ────────────────────────────────────────── */
+function openDrawer(html) {
+  const panel = $('#drawerPanel');
+  panel.innerHTML = html;
+  $('#drawer').hidden = false;
+  document.body.style.overflow = 'hidden';
+  panel.scrollTop = 0;
+}
+
+function closeDrawer() {
+  $('#drawer').hidden = true;
+  $('#drawerPanel').innerHTML = '';
+  document.body.style.overflow = '';
+  state.detail = null;
+}
+
+function drawerCloseButton() {
+  return `<button class="icon-btn" type="button" data-action="close-drawer" aria-label="Close details">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>`;
+}
+
+function openTeam(teamId) {
+  const data = state.divisionData;
+  const team = data?.teams.find((entry) => entry.teamId === teamId);
+  if (!team) {
+    toast('Team details are not available for this division.');
+    return;
+  }
+  state.detail = { type: 'team', id: teamId };
+  const stats = team.statistics || data.standings.find((row) => row.teamId === teamId) || {};
+  const club = team.club || {};
+  const roster = rows(team.playerStats).length
+    ? rows(team.playerStats)
+    : data.players.filter((player) => player.teamId === teamId);
+  const schedule = rows(team.schedule).length
+    ? rows(team.schedule)
+    : data.matchups.filter((matchup) => matchup.homeTeamId === teamId || matchup.awayTeamId === teamId);
+
+  const rosterMarkup = roster.length ? `
+    <div class="table-wrap"><table class="data"><thead><tr><th>Player</th><th class="num">DUPR</th><th class="num">W–L</th><th class="num">Win%</th><th class="num">PPG</th></tr></thead><tbody>
+      ${[...roster].sort(rankSort).map((player) => {
+        const rating = Number(player.duprRating);
+        return `<tr class="clickable" data-action="player" data-id="${esc(player.playerId)}">
+          <td><div class="player-cell"><span class="avatar">${esc(initials(fullName(player)))}</span><div class="team-name"><b>${esc(fullName(player))}${player.isCaptain ? ' <span class="pill warn">C</span>' : ''}${player.isSub ? ' <span class="pill neutral">Sub</span>' : ''}</b><span>${esc(player.dupr || '')}</span></div></div></td>
+          <td class="num"><span class="rating ${rating > 0 ? '' : 'na'}">${rating > 0 ? rating.toFixed(2) : '—'}</span></td>
+          <td class="num">${esc(player.wins)}–${esc(player.losses)}</td>
+          <td class="num">${pct(player.winRate)}</td>
+          <td class="num">${num(player.pointsPerGame, 1)}</td>
+        </tr>`;
+      }).join('')}
+    </tbody></table></div>
+  ` : cardEmpty('No roster has been published for this team.');
+
+  openDrawer(`
+    <div class="drawer-head">
+      ${logoMarkup(club.logo || team.clubLogo, team.teamName, 'logo lg')}
+      <div class="dh-text">
+        <h2>${esc(team.teamName)}</h2>
+        <p>${esc(club.name || team.clubName || 'CPL team')}${club.address ? ` · ${esc(club.address)}` : ''}</p>
+      </div>
+      ${drawerCloseButton()}
+    </div>
+    <div class="drawer-body">
+      <div class="detail-hero">
+        <div class="stat-strip">
+          <div><span>Rank</span><b>#${esc(stats.ranking ?? team.ranking ?? '—')}</b></div>
+          <div><span>Record</span><b>${esc(stats.record || `${stats.wins || 0}–${stats.losses || 0}`)}</b></div>
+          <div><span>Win rate</span><b>${pct(stats.winPercentage)}</b></div>
+          <div><span>Point diff</span><b>${signed(stats.teamPointDiff, 0)}</b></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><div><h2>Roster</h2><p>${roster.length} players${roster.some((player) => player.isCaptain) ? ` · captain ${esc(fullName(roster.find((player) => player.isCaptain)))}` : ''}</p></div><span class="pill neutral">${roster.length}</span></div>
+        <div class="card-body flush">${rosterMarkup}</div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><div><h2>Team schedule</h2><p>${schedule.length} matchups</p></div><span class="pill neutral">${schedule.length}</span></div>
+        <div class="card-body flush">${schedule.length ? matchListMarkup([...schedule].sort((a, b) => (parseWhen(a.scheduledTime)?.getTime() || 0) - (parseWhen(b.scheduledTime)?.getTime() || 0)), { compact: true }) : cardEmpty('No schedule has been published for this team.')}</div>
+      </div>
+
+      ${club.website || club.phone ? `<div class="card"><div class="card-body small muted">
+        ${club.website ? `<a href="${esc(club.website)}" target="_blank" rel="noopener noreferrer">Club website</a>` : ''}
+        ${club.website && club.phone ? ' · ' : ''}
+        ${club.phone ? esc(club.phone) : ''}
+      </div></div>` : ''}
+    </div>
+  `);
+}
+
+function findPlayer(playerId) {
+  const direct = (state.divisionData?.players || []).find((player) => player.playerId === playerId);
+  if (direct) return direct;
+  for (const cache of state.matchCache.values()) {
+    const found = (cache.playerStats || []).find((player) => player.playerId === playerId);
+    if (found) return found;
+  }
+  return null;
+}
+
+function openPlayer(playerId) {
+  const player = findPlayer(playerId);
+  if (!player) {
+    toast('Player details are not available for this division.');
+    return;
+  }
+  state.detail = { type: 'player', id: playerId };
+  const name = fullName(player) || 'Player';
+  const team = state.divisionData?.teams.find((entry) => entry.teamId === player.teamId);
+  const club = team?.club || {};
+  const rating = Number(player.duprRating);
+  const teamName = player.teamName || team?.teamName || '';
+  const mixedRecord = Number.isFinite(Number(player.mixedWins)) ? `${player.mixedWins}–${player.mixedLosses ?? 0}` : '—';
+  const genderRecord = Number.isFinite(Number(player.genderWins)) ? `${player.genderWins}–${player.genderLosses ?? 0}` : '—';
+  const clutchRecord = Number.isFinite(Number(player.clutchWins)) ? `${player.clutchWins}–${player.clutchLosses ?? 0}` : '—';
+
+  const detailRows = [
+    ['Games played', esc(player.gamesPlayed ?? 0)],
+    ['Matches played', esc(player.matchesPlayed ?? '—')],
+    ['Points won', esc(player.pointsWon ?? '—')],
+    ['Points against', esc(player.totalPointsAgainst ?? '—')],
+    ['Points per game', num(player.pointsPerGame, 2)],
+    ['Point differential', signed(player.averagePointDifferential, 2)],
+    ['Strength of opponent', num(player.strengthOfOpponent, 2)],
+    ['Strength of game', num(player.strengthOfGame, 2)],
+    ['Clutch record', esc(clutchRecord)],
+    ['Seasons played', esc(player.systemSeasonsPlayed ?? player.seasonsPlayed ?? '—')]
+  ];
+
+  const flags = [
+    player.isCaptain ? '<span class="pill warn">Captain</span>' : '',
+    player.isSub ? '<span class="pill neutral">Substitute</span>' : '',
+    player.duprProbation ? '<span class="pill bad">DUPR probation</span>' : '',
+    player.isFlagged ? '<span class="pill bad">Flagged</span>' : ''
+  ].filter(Boolean).join(' ');
+
+  openDrawer(`
+    <div class="drawer-head">
+      <span class="avatar" style="width:46px;height:46px;font-size:.9rem;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.2);color:#fff">${esc(initials(name))}</span>
+      <div class="dh-text">
+        <h2>${esc(name)}</h2>
+        <p>${esc(teamName)}${club.name && club.name !== teamName ? ` · ${esc(club.name)}` : ''}</p>
+      </div>
+      ${drawerCloseButton()}
+    </div>
+    <div class="drawer-body">
+      <div class="detail-hero">
+        <div class="stat-strip">
+          <div><span>Rank</span><b>#${esc(player.ranking ?? '—')}</b></div>
+          <div><span>Record</span><b>${esc(player.wins ?? 0)}–${esc(player.losses ?? 0)}</b></div>
+          <div><span>Win rate</span><b>${pct(player.winRate)}</b></div>
+          <div><span>DUPR</span><b>${rating > 0 ? rating.toFixed(2) : '—'}</b></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><div><h2>Player profile</h2><p>${esc(player.gender || 'Player')}${player.dupr ? ` · DUPR ${esc(player.dupr)}` : ''}</p></div><span class="pill ${rating > 0 ? 'good' : 'neutral'}">${rating > 0 ? 'Rated' : 'Unrated'}</span></div>
+        <div class="card-body flush">
+          <table class="stat-compare">
+            <tbody>${detailRows.map(([label, value]) => `<tr><td>${esc(label)}</td><td colspan="2"><b>${value}</b></td></tr>`).join('')}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><div><h2>Split records</h2><p>Season totals as published</p></div></div>
+        <div class="card-body flush">
+          <table class="stat-compare">
+            <tbody>
+              <tr><td>Mixed</td><td colspan="2"><b>${esc(mixedRecord)}</b></td></tr>
+              <tr><td>Gender</td><td colspan="2"><b>${esc(genderRecord)}</b></td></tr>
+              <tr><td>Win rate</td><td colspan="2"><b>${pct(player.winRate)}</b></td></tr>
+              <tr><td>Clutch</td><td colspan="2"><b>${esc(clutchRecord)}</b></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      ${flags ? `<div class="card"><div class="card-body">${flags}</div></div>` : ''}
+      ${team ? `<div class="card"><div class="card-body"><button class="link-btn" type="button" data-action="team" data-id="${esc(team.teamId)}">View ${esc(team.teamName)} roster &amp; schedule →</button></div></div>` : ''}
+    </div>
+  `);
+}
+
+/* ── Events ────────────────────────────────────────────────── */
+document.addEventListener('click', (event) => {
+  const tab = event.target.closest('[data-tab]');
+  if (tab) {
+    closeDrawer();
+    state.view = tab.dataset.tab;
+    state.matchId = null;
+    renderTabs();
+    renderView();
+    return;
+  }
+
+  const leagueButton = event.target.closest('[data-league]');
+  if (leagueButton) {
+    setLeague(leagueButton.dataset.league);
+    return;
+  }
+
+  const button = event.target.closest('[data-action]');
+  if (!button) return;
+  const action = button.dataset.action;
+
+  switch (action) {
+    case 'team':
+      openTeam(button.dataset.id);
+      break;
+    case 'player':
+      openPlayer(button.dataset.id);
+      break;
+    case 'match':
+      closeDrawer();
+      openMatch(button.dataset.id, button.dataset.division || state.divisionId);
+      break;
+    case 'back':
+      state.view = state.matchOrigin || 'overview';
+      state.matchId = null;
+      renderTabs();
+      renderView();
+      break;
+    case 'retry':
+      selectDivision(state.divisionId, { force: true });
+      break;
+    case 'reload':
+      window.location.reload();
+      break;
+    case 'close-drawer':
+      closeDrawer();
+      break;
+    case 'standings-scope':
+      state.filters.standingsScope = button.dataset.scope;
+      renderStandingsView();
+      break;
+    case 'player-scope':
+      state.filters.playerScope = button.dataset.scope;
+      renderPlayersView();
+      break;
+    case 'schedule-filter':
+      state.filters.scheduleFilter = button.dataset.filter;
+      renderScheduleView();
+      break;
+    case 'match-retry':
+      state.matchCache.delete(state.matchId);
+      renderMatchView();
+      break;
+    default:
+      break;
+  }
+});
+
+document.addEventListener('change', (event) => {
+  const id = event.target.id;
+  if (id === 'divisionSelect') {
+    selectDivision(event.target.value);
+    return;
+  }
+  if (id === 'seasonSelect') {
+    setSeason(event.target.value);
+    return;
+  }
+  if (id === 'playerTeam') {
+    state.filters.playerTeam = event.target.value;
+    renderPlayersTable();
+    return;
+  }
+  if (id === 'playerSort') {
+    state.filters.playerSort = event.target.value;
+    renderPlayersTable();
+    return;
+  }
+  if (id === 'scheduleWeek') {
+    state.filters.scheduleWeek = event.target.value;
+    renderScheduleView();
+  }
+});
+
+document.addEventListener('input', (event) => {
+  if (event.target.id === 'playerSearch') {
+    state.filters.playerQuery = event.target.value;
+    renderPlayersTable();
+    const count = $('#playerCount');
+    if (count) count.textContent = String(filteredPlayers().length);
+  }
+});
+
+$('#drawer').addEventListener('click', (event) => {
+  if (event.target.id === 'drawer') closeDrawer();
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !$('#drawer').hidden) closeDrawer();
+});
+
+$('#refreshBtn').addEventListener('click', refreshAll);
+
+/* ── Init ──────────────────────────────────────────────────── */
+async function init() {
+  renderShell();
+  try {
+    const { boot, failures } = await loadBootstrap();
+    state.boot = boot;
+    const preferred = ['mixed', 'gender', 'local'].find((league) => boot[league].divisions.length) || 'mixed';
+    state.league = preferred;
+    state.seasonKey = defaultSeasonKey(preferred);
+    state.divisionId = divisionsFor(preferred, state.seasonKey)[0]?.id || null;
+    renderShell();
+    if (state.divisionId) {
+      await selectDivision(state.divisionId);
+    } else {
+      renderView();
+    }
+    if (failures.length) toast(`Some league feeds failed: ${failures[0]}`);
+  } catch (error) {
+    state.fatal = error;
+    renderShell();
+    renderView();
+  }
+}
+
+init();
+
+
+
+
+
+</script>
+</body>
+</html>
