@@ -7,7 +7,8 @@
     "start": "node watcher.js",
     "dupr": "node tools/dupr/server.mjs",
     "dupr:template": "node tools/dupr/build-template.mjs",
-    "cpl": "node tools/cpl/server.mjs"
+    "cpl": "node tools/cpl/server.mjs",
+    "cpl:template": "node tools/cpl/build-template.mjs"
   },
   "dependencies": {
     "node-fetch": "^2.7.0"

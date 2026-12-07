@@ -518,12 +518,22 @@
   .legend span { display: inline-flex; align-items: center; gap: 5px; }
   .legend i { width: 8px; height: 8px; border-radius: 3px; }
 
-  /* ── Footer ─────────────────────────────────────────────── */
-  .nav-menu {
-    position: relative; display: flex; flex: 0 0 auto;
+  /* ── Page menu: left drawer ─────────────────────────────── */
+  .nav-menu { position: relative; display: flex; flex: 0 0 auto; }
+  .nav-menu-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    height: 36px; padding: 0 12px;
+    border-radius: 10px; border: 1px solid rgba(255,255,255,.16);
+    background: rgba(255,255,255,.06); color: #fff;
+    font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background .15s, transform .15s;
   }
+  .nav-menu-btn:hover { background: rgba(255,255,255,.14); }
+  .nav-menu-btn:active { transform: scale(.97); }
+  .nav-menu-btn svg { width: 17px; height: 17px; flex: none; }
   .nav-menu-panel {
-    position: fixed; top: 0; left: 0; bottom: 0; z-index: 41;
+    position: fixed; top: 0; left: 0; bottom: 0; z-index: 91;
     width: 288px; max-width: 85vw;
     padding: 14px 12px;
     background: var(--surface); border-right: 1px solid var(--line);
@@ -535,27 +545,81 @@
   }
   body.nav-open .nav-menu-panel {
     transform: translateX(0); visibility: visible;
+    transition: transform .24s ease, visibility 0s;
   }
   .nav-drawer-head {
-    padding-bottom: 14px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 2px 4px 10px 8px; margin-bottom: 4px;
+    border-bottom: 1px solid var(--line);
   }
   .nav-drawer-title {
-    font-size: .84rem; color: var(--navy); font-weight: 700; letter-spacing: -.02em;
+    font-size: .74rem; color: var(--muted); font-weight: 800;
+    letter-spacing: .06em; text-transform: uppercase;
   }
   .nav-drawer-close {
-    width: 32px; height: 32px; margin-top: 8px; background: transparent; border: 0;
-    cursor: pointer;
+    width: 34px; height: 34px; display: grid; place-items: center;
+    border: 0; border-radius: 50%; background: transparent;
+    color: var(--muted); cursor: pointer;
   }
+  .nav-drawer-close:hover { background: rgba(0,26,82,.06); }
+  .nav-menu-item {
+    display: flex; align-items: center; gap: 12px;
+    padding: 11px 12px; border-radius: 10px;
+    color: var(--navy); text-decoration: none; line-height: 1.25;
+  }
+  .nav-menu-item:hover { background: rgba(0,26,82,.06); }
+  .nav-menu-item[aria-current="page"] { background: rgba(0,58,184,.10); }
+  .nav-menu-icon { flex: 0 0 auto; display: grid; place-items: center; width: 20px; height: 20px; color: var(--blue); }
+  .nav-menu-text { display: flex; flex-direction: column; min-width: 0; }
+  .nav-menu-text b { font-size: .85rem; font-weight: 600; }
+  .nav-menu-text small { font-size: .72rem; color: var(--muted); }
+  .nav-menu-check { margin-left: auto; flex: 0 0 auto; display: grid; place-items: center; color: var(--blue); }
   .nav-scrim {
-    position: fixed; inset: 0; z-index: 40;
+    position: fixed; inset: 0; z-index: 90;
     background: rgba(5, 21, 94, .45);
     opacity: 0; visibility: hidden;
     transition: opacity .24s ease, visibility 0s linear .24s;
   }
   body.nav-open .nav-scrim {
     opacity: 1; visibility: visible;
+    transition: opacity .24s ease, visibility 0s;
   }
+  body.nav-open { overflow: hidden; }
   .nav-scrim[hidden] { display: none; }
+
+  /* ── Mobile bottom navigation ───────────────────────────── */
+  .bottom-nav { display: none; }
+  @media (max-width: 600px) {
+    .nav-menu { display: none; }
+    body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+    .bottom-nav {
+      position: fixed;
+      left: max(12px, env(safe-area-inset-left));
+      right: max(12px, env(safe-area-inset-right));
+      bottom: calc(12px + env(safe-area-inset-bottom));
+      z-index: 85;
+      display: flex; gap: 2px; padding: 6px;
+      background: rgba(255, 255, 255, .94);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      box-shadow: 0 8px 32px rgba(0, 26, 82, .14);
+    }
+    .bottom-nav-item {
+      flex: 1 1 0; min-width: 0; min-height: 52px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      padding: 6px 2px; color: var(--muted); text-decoration: none;
+      font-size: .62rem; font-weight: 700;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .bottom-nav-icon {
+      display: grid; place-items: center;
+      width: 48px; height: 26px; border-radius: 999px;
+      transition: background-color .15s;
+    }
+    .bottom-nav-icon svg { width: 21px; height: 21px; }
+    .bottom-nav-item[aria-current="page"] { color: var(--blue); }
+    .bottom-nav-item[aria-current="page"] .bottom-nav-icon { background: rgba(0, 58, 184, .12); }
+  }
 
   .site-footer {
     max-width: 1220px; margin: 0 auto; padding: 0 20px 34px;
@@ -583,6 +647,8 @@
   @media (max-width: 760px) {
     .app-header-inner { padding: 9px 14px; }
     .brand-text span { display: none; }
+    .nav-menu-label { display: none; }
+    .nav-menu-btn { width: 36px; padding: 0; }
     .chip-live { display: none; }
     .page { padding: 14px 12px 56px; }
     .hero { padding: 19px 17px; border-radius: 18px; }
@@ -614,6 +680,9 @@
     .seg { width: 100%; }
     .seg button { flex: 1; padding: 7px 6px; }
   }
+  @media (max-width: 600px) {
+    .page { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
+  }
 </style>
 </head>
 <body>
@@ -632,81 +701,81 @@
       <button class="icon-btn" id="refreshBtn" type="button" title="Refresh data" aria-label="Refresh data">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       </button>
-      <button class="ghost nav-menu-btn" id="navMenuBtn" type="button"
-              aria-expanded="false" aria-controls="navMenuPanel"
-              title="Open menu" aria-label="Open menu">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-          <path d="M4 7h16M4 12h16M4 17h16"></path>
-        </svg>
-        <span class="nav-menu-label">Menu</span>
-      </button>
+      <div class="nav-menu" id="navMenu">
+        <button class="nav-menu-btn" id="navMenuBtn" type="button"
+                aria-expanded="false" aria-controls="navMenuPanel"
+                title="Open menu" aria-label="Open menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"></path>
+          </svg>
+          <span class="nav-menu-label">Menu</span>
+        </button>
+        <nav class="nav-menu-panel" id="navMenuPanel" aria-label="Pages" inert>
+          <div class="nav-drawer-head">
+            <span class="nav-drawer-title">Menu</span>
+            <button class="nav-drawer-close" id="navMenuClose" type="button" aria-label="Close menu">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18"></path>
+              </svg>
+            </button>
+          </div>
+          <a class="nav-menu-item" href="../../index.html">
+            <span class="nav-menu-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="17" rx="2"></rect>
+                <path d="M16 2v4M8 2v4M3 10h18"></path>
+              </svg>
+            </span>
+            <span class="nav-menu-text"><b>CourtReserve Watcher</b><small>Court availability</small></span>
+          </a>
+          <a class="nav-menu-item" href="../../activity.html">
+            <span class="nav-menu-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3.5-7.1"></path>
+                <path d="M3 4v5h5"></path>
+                <path d="M12 8v4l3 2"></path>
+              </svg>
+            </span>
+            <span class="nav-menu-text"><b>Activity</b><small>Recent roster changes</small></span>
+          </a>
+          <a class="nav-menu-item" href="../../barcode.html">
+            <span class="nav-menu-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M4 5v14M7.5 5v14M11 5v9M14.5 5v14M18 5v9M20.5 5v14"></path>
+              </svg>
+            </span>
+            <span class="nav-menu-text"><b>Check-in barcode</b><small>Your member barcode</small></span>
+          </a>
+          <a class="nav-menu-item" href="../dupr/index.html">
+            <span class="nav-menu-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="8" r="4"></circle>
+                <path d="M3 21a8 8 0 0 1 12-6.9"></path>
+                <circle cx="17" cy="17" r="3.4"></circle>
+                <path d="m20.4 20.4 2 2"></path>
+              </svg>
+            </span>
+            <span class="nav-menu-text"><b>DUPR lookup</b><small>Ratings &amp; match history</small></span>
+          </a>
+          <a class="nav-menu-item" href="index.html" aria-current="page">
+            <span class="nav-menu-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"></circle>
+                <path d="M12 3a9 9 0 0 0 0 18M12 3a9 9 0 0 1 0 18M3 12h18"></path>
+              </svg>
+            </span>
+            <span class="nav-menu-text"><b>CPL Dashboard</b><small>CrossCourt Pickleball League</small></span>
+            <span class="nav-menu-check">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+            </span>
+          </a>
+        </nav>
+      </div>
     </div>
   </div>
 </header>
 
 <div class="nav-scrim" id="navScrim"></div>
-
-<nav class="nav-menu" id="navMenu">
-  <button class="ghost nav-menu-btn" id="navMenuBtn" type="button"
-          aria-expanded="false" aria-controls="navMenuPanel"
-          title="Open menu" aria-label="Open menu">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-      <path d="M4 7h16M4 12h16M4 17h16"></path>
-    </svg>
-    <span class="nav-menu-label">Menu</span>
-  </button>
-  <nav class="nav-menu-panel" id="navMenuPanel" aria-label="Pages" inert>
-    <div class="nav-drawer-head">
-      <span class="nav-drawer-title">Menu</span>
-      <button class="nav-drawer-close" id="navMenuClose" type="button" aria-label="Close menu">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-          <path d="m6 6 12 12M18 6 6 18"></path>
-        </svg>
-      </button>
-    </div>
-    <a class="nav-menu-item" href="index.html" aria-current="page">
-      <span class="nav-menu-icon">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="17" rx="2"></rect>
-          <path d="M16 2v4M8 2v4M3 10h18"></path>
-        </svg>
-      </span>
-      <span class="nav-menu-text"><b>CourtReserve Watcher</b><small>Court availability</small></span>
-    </a>
-    <a class="nav-menu-item" href="activity.html">
-      <span class="nav-menu-icon">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 12a9 9 0 1 0 3.5-7.1"></path>
-          <path d="M3 4v5h5"></path>
-          <path d="M12 8v4l3 2"></path>
-        </svg>
-      </span>
-      <span class="nav-menu-text"><b>Activity</b><small>Recent roster changes</small></span>
-    </a>
-    <a class="nav-menu-item" href="barcode.html">
-      <span class="nav-menu-icon">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-          <path d="M4 5v14M7.5 5v14M11 5v9M14.5 5v14M18 5v9M20.5 5v14"></path>
-        </svg>
-      </span>
-      <span class="nav-menu-text"><b>Check-in barcode</b><small>Your member barcode</small></span>
-    </a>
-    <a class="nav-menu-item" href="index.html" aria-current="page">
-      <span class="nav-menu-icon">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="11" cy="8" r="4"></circle>
-          <path d="M3 21a8 8 0 0 1 12-6.9"></path>
-          <circle cx="17" cy="17" r="3.4"></circle>
-          <path d="m20.4 20.4 2 2"></path>
-        </svg>
-      </span>
-      <span class="nav-menu-text"><b>DUPR lookup</b><small>Ratings &amp; match history</small></span>
-      <span class="nav-menu-check">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
-      </span>
-    </a>
-  </nav>
-</nav>
 
 <main class="page">
   <section class="hero" id="hero" aria-labelledby="heroTitle">
@@ -761,6 +830,56 @@
   <span>Powered by <a href="https://dupr.pro" target="_blank" rel="noopener noreferrer">dupr.pro</a></span>
 </footer>
 
+<nav class="bottom-nav" aria-label="Pages">
+  <a class="bottom-nav-item" href="../../index.html">
+    <span class="bottom-nav-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="17" rx="2"></rect>
+        <path d="M16 2v4M8 2v4M3 10h18"></path>
+      </svg>
+    </span>
+    <span class="bottom-nav-label">Watcher</span>
+  </a>
+  <a class="bottom-nav-item" href="../../activity.html">
+    <span class="bottom-nav-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 12a9 9 0 1 0 3.5-7.1"></path>
+        <path d="M3 4v5h5"></path>
+        <path d="M12 8v4l3 2"></path>
+      </svg>
+    </span>
+    <span class="bottom-nav-label">Activity</span>
+  </a>
+  <a class="bottom-nav-item" href="../../barcode.html">
+    <span class="bottom-nav-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="M4 5v14M7.5 5v14M11 5v9M14.5 5v14M18 5v9M20.5 5v14"></path>
+      </svg>
+    </span>
+    <span class="bottom-nav-label">Barcode</span>
+  </a>
+  <a class="bottom-nav-item" href="../dupr/index.html">
+    <span class="bottom-nav-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="8" r="4"></circle>
+        <path d="M3 21a8 8 0 0 1 12-6.9"></path>
+        <circle cx="17" cy="17" r="3.4"></circle>
+        <path d="m20.4 20.4 2 2"></path>
+      </svg>
+    </span>
+    <span class="bottom-nav-label">DUPR</span>
+  </a>
+  <a class="bottom-nav-item" href="index.html" aria-current="page">
+    <span class="bottom-nav-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"></circle>
+        <path d="M12 3a9 9 0 0 0 0 18M12 3a9 9 0 0 1 0 18M3 12h18"></path>
+      </svg>
+    </span>
+    <span class="bottom-nav-label">CPL</span>
+  </a>
+</nav>
+
 <div class="drawer" id="drawer" hidden role="dialog" aria-modal="true" aria-label="Details">
   <div class="drawer-panel" id="drawerPanel"></div>
 </div>
@@ -771,15 +890,22 @@
 
 /* ─────────────────────────────────────────────────────────────
    CPL · CT / MA dashboard
-   Single page, vanilla JS. All reads go through /api/cpl/*, which
-   server.mjs forwards to the public CrossCourt Pickleball API.
-   The public API only emits CORS headers for the CPL site itself,
-   so the local wrapper is required even for a static-looking page.
-   Write endpoints (lineup submit, team code, contact) are never
-   called from this dashboard.
+   Single page, vanilla JS. Reads go through /api/cpl/*: locally server.mjs forwards
+   them, and on GitHub Pages they go to the proxy Lambda deployed from
+   aws/cpl-template.yaml. The public API only emits CORS headers for the CPL site
+   itself, so a proxy is required. Write endpoints (lineup submit, team code,
+   contact) are never called from this dashboard.
    ───────────────────────────────────────────────────────────── */
 
-const API_ROOT = '/api/cpl';
+const API_ROOT = (() => {
+  // GitHub Pages is static, so the deployed page calls the proxy Lambda directly. The local
+  // server already exposes /api/cpl, so localhost keeps using that (cached) route.
+  const deployedBase = 'https://igmulqkwjxdo4j5pixslgnjczm0ndjtm.lambda-url.us-east-1.on.aws';
+  const override = new URLSearchParams(location.search).get('api');
+  if (override) return `${override.replace(/\/+$/, '')}/api/cpl`;
+  const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  return deployedBase && !isLocal ? `${deployedBase.replace(/\/+$/, '')}/api/cpl` : '/api/cpl';
+})();
 const REGION_NAME = 'CT / MA';
 const REGION_COORDS = { latitude: 41.7658, longitude: -72.6734 };
 
@@ -829,13 +955,11 @@ const state = {
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => (
-
 /* ── Nav menu drawer ──────────────────────────────────────────── */
-const navMenuBtn = $('navMenuBtn');
-const navMenuPanel = $('navMenuPanel');
-const navScrim = $('navScrim');
-const navMenuClose = $('navMenuClose');
+const navMenuBtn = $('#navMenuBtn');
+const navMenuPanel = $('#navMenuPanel');
+const navScrim = $('#navScrim');
+const navMenuClose = $('#navMenuClose');
 const isNavOpen = () => document.body.classList.contains('nav-open');
 const setNavOpen = (open) => {
   document.body.classList.toggle('nav-open', open);

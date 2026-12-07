@@ -6,8 +6,10 @@ single `index.html` for the page and a tiny Node server that does the data fetch
 
 ```
 tools/cpl/
-├── index.html   page, styles and client-side app
-├── server.mjs   local/production HTTP wrapper + short in-memory cache
+├── index.html          page, styles and client-side app
+├── server.mjs          local HTTP wrapper + short in-memory cache
+├── proxy.mjs           AWS Lambda proxy used by the deployed page
+├── build-template.mjs  inlines proxy.mjs into aws/cpl-template.yaml
 └── README.md
 ```
 
@@ -27,6 +29,28 @@ node tools/cpl/server.mjs
 ```
 
 `server.mjs` reads `index.html` **once at startup**, so restart it after editing the page.
+
+## Deploy it on GitHub Pages
+
+The page is published at `https://btran12.github.io/courtreserve-watcher/tools/cpl/`, but GitHub
+Pages only serves static files: `/api/cpl/*` does not exist there. The page therefore calls the
+proxy Lambda deployed from [`aws/cpl-template.yaml`](../../aws/cpl-template.yaml) whenever it is
+not running on localhost. Localhost keeps using `server.mjs` (and its cache).
+
+```powershell
+npm run cpl:template   # regenerate aws/cpl-template.yaml after editing proxy.mjs
+aws cloudformation deploy --stack-name courtreserve-cpl --template-file aws/cpl-template.yaml `
+  --capabilities CAPABILITY_IAM --parameter-overrides AllowedOrigin=https://btran12.github.io
+```
+
+Copy the stack's **FunctionUrl** output into `deployedBase` in `index.html` (already set for the
+current stack). The proxy is read-only, maps `/api/cpl/*` to the public API, caches successful
+responses for 5 minutes per warm container, and the Function URL answers CORS for the Pages origin.
+To point a page at a different proxy without editing it, add `?api=https://your-function-url` to
+the URL.
+
+The page menu is a left drawer on desktop/tablet and the floating bottom bar on phones, with links
+to the Watcher, Activity, Barcode, DUPR and CPL pages.
 
 ## Why a proxy is needed
 

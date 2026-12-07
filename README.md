@@ -129,8 +129,9 @@ Read-only dashboard for the public CPL data, pinned to the **CT / MA** region: s
 (season and career), teams and rosters, searchable players, schedules, the playoff bracket, and
 match scorecards.
 The upstream API only allows CORS from the CPL site, so this tool ships its own small proxy:
-`npm run cpl` → <http://localhost:8788>. Notes on the proxy, region filter and the read-only
-endpoint list: [`tools/cpl/README.md`](tools/cpl/README.md).
+`npm run cpl` → <http://localhost:8788>. The GitHub Pages copy calls the proxy Lambda from
+[`aws/cpl-template.yaml`](aws/cpl-template.yaml) (deploy notes, region filter and the read-only
+endpoint list: [`tools/cpl/README.md`](tools/cpl/README.md)).
 
 **Day view navigation:** the day strip above the day scrolls on its own (swipe on touch, scroll
 horizontally on a trackpad, or drag the scrollbar) and spans the dates present in `state.json`,
