@@ -39,12 +39,12 @@ Description: >-
   points at the FunctionUrl output.
 
 Parameters:
-  AllowedOrigin:
-    Type: String
-    Default: '*'
+  AllowedOrigins:
+    Type: CommaDelimitedList
+    Default: 'https://baoservis.com,https://www.baoservis.com,https://btran12.github.io'
     Description: >-
-      Origin allowed by CORS - the site that hosts the page, e.g. https://btran12.github.io.
-      Use '*' while testing.
+      Origins allowed by CORS - the sites that host the page. Add the Pages custom domain
+      (https://baoservis.com) and the github.io origin, or use '*' while testing.
 
   CacheSeconds:
     Type: Number
@@ -116,8 +116,7 @@ ${indent(code, 10)}
           # Function URLs answer preflight themselves; OPTIONS is not a valid enum value.
           - GET
           - HEAD
-        AllowOrigins:
-          - !Ref AllowedOrigin
+        AllowOrigins: !Ref AllowedOrigins
         MaxAge: 3600
 
   FunctionUrlPermission:

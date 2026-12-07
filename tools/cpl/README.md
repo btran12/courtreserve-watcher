@@ -32,7 +32,7 @@ node tools/cpl/server.mjs
 
 ## Deploy it on GitHub Pages
 
-The page is published at `https://btran12.github.io/courtreserve-watcher/tools/cpl/`, but GitHub
+The page is published at `https://baoservis.com/courtreserve-watcher/tools/cpl/`, but GitHub
 Pages only serves static files: `/api/cpl/*` does not exist there. The page therefore calls the
 proxy Lambda deployed from [`aws/cpl-template.yaml`](../../aws/cpl-template.yaml) whenever it is
 not running on localhost. Localhost keeps using `server.mjs` (and its cache).
@@ -40,14 +40,15 @@ not running on localhost. Localhost keeps using `server.mjs` (and its cache).
 ```powershell
 npm run cpl:template   # regenerate aws/cpl-template.yaml after editing proxy.mjs
 aws cloudformation deploy --stack-name courtreserve-cpl --template-file aws/cpl-template.yaml `
-  --capabilities CAPABILITY_IAM --parameter-overrides AllowedOrigin=https://btran12.github.io
+  --capabilities CAPABILITY_IAM
 ```
 
-Copy the stack's **FunctionUrl** output into `deployedBase` in `index.html` (already set for the
-current stack). The proxy is read-only, maps `/api/cpl/*` to the public API, caches successful
-responses for 5 minutes per warm container, and the Function URL answers CORS for the Pages origin.
-To point a page at a different proxy without editing it, add `?api=https://your-function-url` to
-the URL.
+The template defaults `AllowedOrigins` to the Pages custom domain and the github.io origin; pass
+`--parameter-overrides "AllowedOrigins=https://your.site"` for a different host. Copy the stack's
+**FunctionUrl** output into `deployedBase` in `index.html` (already set for the current stack).
+The proxy is read-only, maps `/api/cpl/*` to the public API, caches successful responses for 5
+minutes per warm container, and the Function URL answers CORS for those origins. To point a page
+at a different proxy without editing it, add `?api=https://your-function-url` to the URL.
 
 The page menu is a left drawer on desktop/tablet and the floating bottom bar on phones, with links
 to the Watcher, Activity, Barcode, DUPR and CPL pages.
