@@ -483,6 +483,18 @@
   details.help ol { margin: 8px 0 0; padding-left: 20px; }
   details.help code { background: var(--navy-05); border-radius: 5px; padding: 1px 5px; color: var(--navy); }
 
+  /* ── footer ── */
+  .site-footer {
+    display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px;
+    padding: 12px 4px 4px; margin-top: 2px;
+    font-size: .76rem; color: var(--muted); text-align: center;
+  }
+  .site-footer a {
+    color: var(--navy); font-weight: 600; text-decoration: none;
+    border-bottom: 1px solid var(--navy-10);
+  }
+  .site-footer a:hover { color: var(--accent); border-bottom-color: var(--accent); }
+
   /* ── mobile ─────────────────────────────────────────────────────────────── */
   @media (max-width: 640px) {
     body {
@@ -841,6 +853,10 @@
     </div>
     <div id="results"></div>
   </section>
+
+  <footer class="site-footer">
+    Powered by <a href="https://dupr.pro" target="_blank" rel="noopener noreferrer">dupr.pro</a>
+  </footer>
 </div>
 
 <div class="nav-scrim" id="navScrim"></div>

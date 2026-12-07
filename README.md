@@ -124,6 +124,14 @@ logged-in DUPR session: `npm run dupr` → <http://localhost:8787>. Setup and ca
 `tools/dupr/cookie.txt`, which is git-ignored.
 `https://d22bq7zsasshul.cloudfront.net/viewer.html`
 
+### `tools/cpl` — CrossCourt Pickleball League dashboard
+Read-only dashboard for the public CPL data, pinned to the **CT / MA** region: standings
+(season and career), teams and rosters, searchable players, schedules, the playoff bracket, and
+match scorecards.
+The upstream API only allows CORS from the CPL site, so this tool ships its own small proxy:
+`npm run cpl` → <http://localhost:8788>. Notes on the proxy, region filter and the read-only
+endpoint list: [`tools/cpl/README.md`](tools/cpl/README.md).
+
 **Day view navigation:** the day strip above the day scrolls on its own (swipe on touch, scroll
 horizontally on a trackpad, or drag the scrollbar) and spans the dates present in `state.json`,
 padded out to full weeks — tap any day to open it. On phones exactly seven days fill the screen at
