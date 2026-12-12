@@ -820,6 +820,27 @@ function courtSegments(day, courtId, openMin, closeMin) {
   return segs.filter((x) => x.e > x.s);
 }
 
+// Events whose start time falls within the [s, e) minute range on the given date.
+// Each entry carries just the light summary the timeline block needs: title and counts.
+function eventsInRange(snapshots, dateStr, s, e) {
+  if (!snapshots) return [];
+  const out = [];
+  for (const [, snapshot] of Object.entries(snapshots)) {
+    if (snapshot.date !== dateStr) continue;
+    const eventTimeMin = toMinutes(snapshot.time);
+    if (eventTimeMin < s || eventTimeMin >= e) continue;
+    for (const evt of snapshot.events || []) {
+      out.push({
+        name: evt.name || '',
+        number: evt.number || null,
+        signed: evt.signed || 0,
+        wait: evt.waitCount || 0,
+      });
+    }
+  }
+  return out;
+}
+
 function openCourtsModal(dateStr) {
   courtsModalDate = dateStr;
   renderCourtsModal();
@@ -896,9 +917,24 @@ function renderCourtsModal() {
       const label = `${clockLabel(s)}–${clockLabel(e)}`;
       const showText = h >= 26;
       const tall = h > 190 ? ' tall' : '';
-      return `<div class="court-seg ${free ? 'free' : 'booked'}${tall}" style="top:${Math.round((s - openMin) * px)}px;height:${h}px" title="${free ? 'Open' : 'Booked'} ${label}">${
-        showText ? `<span class="seg-time">${label}</span>` : ''
-      }${showText && free && h >= 34 ? '<span class="seg-tag">open</span>' : ''}</div>`;
+      const evts = free ? [] : eventsInRange(currentData.snapshots, courtsModalDate, s, e);
+      const names = [...new Set(evts.map((evt) => evt.name).filter(Boolean))];
+      const players = evts.reduce((n, evt) => n + evt.signed, 0);
+      const waitN = evts.reduce((n, evt) => n + evt.wait, 0);
+      const partLabel = players > 0 ? `${players} player${players !== 1 ? 's' : ''}` : '';
+      const tooltip = names.length
+        ? `${names.join(' · ')} — ${label} · ${players} registered${waitN ? `, ${waitN} waitlisted` : ''}`
+        : `${free ? 'Open' : 'Booked'} ${label}`;
+      const hasEvent = !free && names.length > 0;
+      const showEvent = hasEvent && h >= 26;
+      // In a short booked block with an event, the title wins over the time label
+      // (the ruler still shows the time) so the event is actually readable.
+      const showTime = showText && (!hasEvent || h >= 58);
+      return `<div class="court-seg ${free ? 'free' : 'booked'}${hasEvent ? ' has-event' : ''}${tall}" style="top:${Math.round((s - openMin) * px)}px;height:${h}px" title="${esc(tooltip)}">${
+        showTime ? `<span class="seg-time">${label}</span>` : ''
+      }${showEvent ? `<span class="seg-event">${esc(names.join(' · '))}</span>` : ''}${
+        showText && free && h >= 34 ? '<span class="seg-tag">open</span>' : ''
+      }${partLabel ? `<span class="seg-participants">${partLabel}</span>` : ''}</div>`;
     }).join('');
     const marker = nowTop != null ? `<div class="court-now-line" style="top:${nowTop}px"></div>` : '';
     return `<div class="cg-col" style="height:${totalH}px">${segHtml}${marker}</div>`;
