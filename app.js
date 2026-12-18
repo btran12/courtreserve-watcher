@@ -820,16 +820,21 @@ function courtSegments(day, courtId, openMin, closeMin) {
   return segs.filter((x) => x.e > x.s);
 }
 
-// Events whose start time falls within the [s, e) minute range on the given date.
+// Events that overlap the [s, e) minute range on the given date. A public event can start
+// inside what the booking feed still reports as a free slot (e.g. a 7:15 PM event next to a
+// 7:00-7:30 open block) and then occupy the following unavailable block, so match on the
+// event's whole duration rather than just its start time.
 // Each entry carries just the light summary the timeline block needs: title and counts.
 function eventsInRange(snapshots, dateStr, s, e) {
   if (!snapshots) return [];
   const out = [];
   for (const [, snapshot] of Object.entries(snapshots)) {
     if (snapshot.date !== dateStr) continue;
-    const eventTimeMin = toMinutes(snapshot.time);
-    if (eventTimeMin < s || eventTimeMin >= e) continue;
+    const start = toMinutes(snapshot.time);
     for (const evt of snapshot.events || []) {
+      const duration = Number(evt.durationMin);
+      const end = start + (duration > 0 ? duration : 0);
+      if (start >= e || end <= s) continue;
       out.push({
         name: evt.name || '',
         number: evt.number || null,
