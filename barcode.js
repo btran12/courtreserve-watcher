@@ -59,7 +59,7 @@
       i = end;
     }
     return `<svg class="person-barcode-svg" viewBox="0 0 ${width} 64" preserveAspectRatio="none"`
-      + ` shape-rendering="crispEdges" role="img" aria-label="Barcode ${escapeAttr(value)}">${bars}</svg>`;
+      + ` shape-rendering="crispEdges" role="img" aria-label="Membership ${escapeAttr(value)}">${bars}</svg>`;
   }
 
   window.Code128 = { modules: code128Modules, svg: barcodeSvg };

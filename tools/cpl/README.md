@@ -51,7 +51,7 @@ minutes per warm container, and the Function URL answers CORS for those origins.
 at a different proxy without editing it, add `?api=https://your-function-url` to the URL.
 
 The page menu is a left drawer on desktop/tablet and the floating bottom bar on phones, with links
-to the Watcher, Activity, Barcode, DUPR and CPL pages.
+to the Watcher, Activity, Membership, DUPR and CPL pages.
 
 ## Why a proxy is needed
 
