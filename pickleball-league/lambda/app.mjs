@@ -1,7 +1,7 @@
 // HTTP API for DinkLeague. Framework-free router shared by the Lambda handler and the local dev server.
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import {
-  ApiError, addDays, availablePlayersForTeam, buildState, cleanLeagueOut, effectiveRoster,
+  ApiError, addDays, availablePlayersForTeam, buildState, cleanLeagueOut, computeStandings, effectiveRoster,
   gameProblem, matchSummaryFromGames, pad2, planWeekSchedule, playersPerGameFor,
   sanitizeGamesInput, validateFinalMatch, validateLeague, validatePlayer, validateTeam,
 } from './domain.mjs';
@@ -10,12 +10,15 @@ const PARTITION_PREFIX = 'API';
 const MAX_BODY_BYTES = 512 * 1024;
 
 const skFor = {
-  league: 'LEAGUE',
-  player: (id) => `PLAYER#${id}`,
-  team: (id) => `TEAM#${id}`,
-  week: (n) => `WEEK#${pad2(n)}`,
-  match: (weekNumber, id) => `MATCH#${pad2(weekNumber)}#${id}`,
+  league: (leagueId) => `LEAGUE#${leagueId}`,
+  player: (leagueId, id) => `LEAGUE#${leagueId}#PLAYER#${id}`,
+  team: (leagueId, id) => `LEAGUE#${leagueId}#TEAM#${id}`,
+  week: (leagueId, n) => `LEAGUE#${leagueId}#WEEK#${pad2(n)}`,
+  match: (leagueId, weekNumber, id) => `LEAGUE#${leagueId}#MATCH#${pad2(weekNumber)}#${id}`,
 };
+const LEGACY_LEAGUE_SK = 'LEAGUE';
+const LEGACY_LEAGUE_ID = 'main';
+const isScopedSk = (sk) => String(sk || '').startsWith('LEAGUE#');
 
 const errorCode = (status) => ({
   400: 'bad_request', 401: 'unauthorized', 403: 'forbidden', 404: 'not_found',
@@ -48,16 +51,6 @@ const requireBody = (body) => {
 };
 
 const stamp = (nowFn) => nowFn();
-
-function findLeague(items) {
-  return items.find((i) => i.type === 'league') || null;
-}
-
-function requireLeague(items) {
-  const league = findLeague(items);
-  if (!league) throw new ApiError(409, 'Set up the league first.');
-  return league;
-}
 
 function pushActivity(leagueItem, type, text, ts) {
   leagueItem.activity = [
@@ -126,43 +119,145 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
   const pin = String(adminPin);
   const clock = typeof now === 'function' ? now : () => Date.now();
 
-  async function statePayload(message, extra = {}) {
+  // ── Multi-league storage helpers ──────────────────────────────────────────
+  // Every item of a league is scoped by a "LEAGUE#<leagueId>#..." sk. Data created
+  // before multi-league support used the flat sk scheme and is migrated on first read.
+
+  async function listAll() {
     const items = await store.list();
+    const legacy = items.filter((i) => !isScopedSk(i.sk));
+    if (!legacy.length) return items;
+    const leagueLegacy = legacy.find((i) => i.type === 'league' && i.sk === LEGACY_LEAGUE_SK);
+    const leagueId = (leagueLegacy && leagueLegacy.id) || LEGACY_LEAGUE_ID;
+    const migrated = legacy.map((item) => {
+      if (item.type === 'league') {
+        return { ...item, id: leagueId, status: item.status === 'archived' ? 'archived' : 'active', sk: skFor.league(leagueId) };
+      }
+      return { ...item, leagueId, sk: `LEAGUE#${leagueId}#${item.sk}` };
+    });
+    await store.batch(migrated, legacy.map((i) => i.sk));
+    return [...items.filter((i) => isScopedSk(i.sk)), ...migrated];
+  }
+
+  function scopeItems(items, leagueId) {
+    return items.filter((i) => (i.type === 'league' ? i.id === leagueId : i.leagueId === leagueId));
+  }
+
+  function leagueItems(items) {
+    return items.filter((i) => i.type === 'league' && i.id);
+  }
+
+  function resolveLeague(items, requestedId, { strict = false } = {}) {
+    const leagues = leagueItems(items);
+    if (requestedId) {
+      const hit = leagues.find((l) => l.id === requestedId);
+      if (hit) return hit;
+      if (strict) throw new ApiError(404, 'League not found.');
+    }
+    const active = leagues.filter((l) => l.status !== 'archived')
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    if (active.length) return active[0];
+    const archived = leagues.slice().sort((a, b) => (b.endedAt || b.updatedAt || 0) - (a.endedAt || a.updatedAt || 0));
+    return archived[0] || null;
+  }
+
+  function leagueSummaries(items) {
+    return leagueItems(items).map((l) => ({
+      id: l.id, name: l.name, season: l.season || '', venue: l.venue || '',
+      weeks: l.weeks, startDate: l.startDate,
+      status: l.status === 'archived' ? 'archived' : 'active',
+      endedAt: l.endedAt || null,
+      champion: l.champion ? JSON.parse(JSON.stringify(l.champion)) : null,
+      createdAt: l.createdAt || null, updatedAt: l.updatedAt || null,
+    })).sort((a, b) => {
+      const aa = a.status === 'archived' ? 1 : 0; const bb = b.status === 'archived' ? 1 : 0;
+      if (aa !== bb) return aa - bb;
+      if (aa === 0) return (b.createdAt || 0) - (a.createdAt || 0);
+      return (b.endedAt || 0) - (a.endedAt || 0);
+    });
+  }
+
+  function bootstrapState(items, { leagueId = null, isAdmin = false } = {}) {
+    const leagues = leagueSummaries(items);
+    const state = buildState(leagueId ? scopeItems(items, leagueId) : [], { isAdmin, storage: store.kind, now: clock() });
+    state.leagues = leagues;
+    state.meta.selectedLeagueId = leagueId;
+    return state;
+  }
+
+  async function statePayload(leagueId, message, extra = {}) {
+    const items = await listAll();
+    const state = bootstrapState(items, { leagueId, isAdmin: true });
+    return { statusCode: 200, body: { state, message, ...extra } };
+  }
+
+  function assertLeagueActive(league) {
+    if (league && league.status === 'archived') {
+      throw new ApiError(409, `${league.name} is archived. Reopen the season before making changes.`);
+    }
+  }
+
+  function championFromStandings(standings) {
+    const top = (standings.teams || []).find((r) => r.played > 0);
+    if (!top) return null;
     return {
-      statusCode: 200,
-      body: { state: buildState(items, { isAdmin: true, storage: store.kind, now: clock() }), message, ...extra },
+      teamId: top.teamId, name: top.name, color: top.color,
+      points: top.points, played: top.played, wins: top.wins, losses: top.losses, draws: top.draws,
+      gameWins: top.gameWins, gameLosses: top.gameLosses, gameDiff: top.gameDiff,
+      pointsFor: top.pointsFor, pointsAgainst: top.pointsAgainst, pointDiff: top.pointDiff,
     };
   }
 
   // ── Handlers ──────────────────────────────────────────────────────────────
 
-  async function saveLeague(body) {
+  function newLeaguePuts(normalized, ts) {
+    const id = randomUUID();
+    const leagueItem = {
+      type: 'league', sk: skFor.league(id), id,
+      status: 'active', endedAt: null, champion: null,
+      ...normalized, activity: [], createdAt: ts, updatedAt: ts,
+    };
+    pushActivity(leagueItem, 'league', `League created · ${normalized.name}`, ts);
+    const puts = [leagueItem];
+    for (let n = 1; n <= normalized.weeks; n += 1) {
+      puts.push({
+        type: 'week', sk: skFor.week(id, n), leagueId: id, weekNumber: n,
+        date: addDays(normalized.startDate, (n - 1) * 7),
+        availability: {}, subs: [], scheduleSummary: null, createdAt: ts, updatedAt: ts,
+      });
+    }
+    return { id, puts };
+  }
+
+  async function createLeague(body) {
     requireBody(body);
-    const items = await store.list();
-    const existing = findLeague(items);
+    const normalized = validateLeague(body, null);
+    const ts = clock();
+    const { id, puts } = newLeaguePuts(normalized, ts);
+    await store.batch(puts, []);
+    return statePayload(id, `League "${normalized.name}" created. Add players and build your teams next.`, { leagueId: id });
+  }
+
+  async function saveLeague(body, requestedLeagueId = null) {
+    requireBody(body);
+    const all = await listAll();
+    const existing = resolveLeague(all, requestedLeagueId);
+    if (!existing) {
+      const normalized = validateLeague(body, null);
+      const ts = clock();
+      const { id, puts } = newLeaguePuts(normalized, ts);
+      await store.batch(puts, []);
+      return statePayload(id, 'League created. Add players and build your teams next.', { leagueId: id });
+    }
+
+    assertLeagueActive(existing);
+    const leagueId = existing.id;
+    const items = scopeItems(all, leagueId);
     const weeksExisting = items.filter((i) => i.type === 'week');
     const teams = items.filter((i) => i.type === 'team');
     const matches = items.filter((i) => i.type === 'match');
-    const normalized = validateLeague(body, existing ? { _weeks: weeksExisting, _matches: matches, _teams: teams } : null);
+    const normalized = validateLeague(body, { _weeks: weeksExisting, _matches: matches, _teams: teams });
     const ts = clock();
-
-    if (!existing) {
-      const leagueItem = {
-        type: 'league', sk: skFor.league, ...normalized,
-        activity: [], createdAt: ts, updatedAt: ts,
-      };
-      pushActivity(leagueItem, 'league', `League created · ${normalized.name}`, ts);
-      const puts = [leagueItem];
-      for (let n = 1; n <= normalized.weeks; n += 1) {
-        puts.push({
-          type: 'week', sk: skFor.week(n), weekNumber: n,
-          date: addDays(normalized.startDate, (n - 1) * 7),
-          availability: {}, subs: [], scheduleSummary: null, createdAt: ts, updatedAt: ts,
-        });
-      }
-      await store.batch(puts, []);
-      return statePayload('League created. Add players and build your teams next.');
-    }
 
     const updated = { ...existing, ...normalized, updatedAt: ts };
     pushActivity(updated, 'league', 'League settings updated', ts);
@@ -174,7 +269,7 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
       const w = weekByNumber.get(n);
       if (!w) {
         puts.push({
-          type: 'week', sk: skFor.week(n), weekNumber: n, date,
+          type: 'week', sk: skFor.week(leagueId, n), leagueId, weekNumber: n, date,
           availability: {}, subs: [], scheduleSummary: null, createdAt: ts, updatedAt: ts,
         });
       } else if (w.date !== date) {
@@ -185,27 +280,59 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
       if (w.weekNumber > normalized.weeks) deletes.push(w.sk);
     }
     await store.batch(puts, deletes);
-    return statePayload('League settings saved.');
+    return statePayload(leagueId, 'League settings saved.');
   }
 
-  async function createPlayer(body) {
+  async function endSeason(leagueId) {
+    const all = await listAll();
+    const leagueItem = leagueItems(all).find((l) => l.id === leagueId);
+    if (!leagueItem) throw new ApiError(404, 'League not found.');
+    if (leagueItem.status === 'archived') throw new ApiError(409, `${leagueItem.name} has already ended.`);
+    const items = scopeItems(all, leagueId);
+    const teams = items.filter((i) => i.type === 'team');
+    const players = items.filter((i) => i.type === 'player');
+    const matches = items.filter((i) => i.type === 'match');
+    const standings = computeStandings(cleanLeagueOut(leagueItem), teams, players, matches);
+    const champion = championFromStandings(standings);
+    const ts = clock();
+    const updated = { ...leagueItem, status: 'archived', endedAt: ts, champion, updatedAt: ts };
+    pushActivity(updated, 'season', champion ? `Season ended · ${champion.name} wins the season` : 'Season ended · no final results recorded', ts);
+    await store.put(updated);
+    const unfinished = matches.filter((m) => m.status !== 'final').length;
+    const msg = champion
+      ? `Season ended. ${champion.name} is the season champion.`
+      : 'Season ended. No final matches were recorded.';
+    return statePayload(leagueId, msg, { champion, unfinishedMatches: unfinished });
+  }
+
+  async function reopenSeason(leagueId) {
+    const all = await listAll();
+    const leagueItem = leagueItems(all).find((l) => l.id === leagueId);
+    if (!leagueItem) throw new ApiError(404, 'League not found.');
+    if (leagueItem.status !== 'archived') throw new ApiError(409, `${leagueItem.name} is still active.`);
+    const ts = clock();
+    const updated = { ...leagueItem, status: 'active', endedAt: null, champion: null, updatedAt: ts };
+    pushActivity(updated, 'season', 'Season reopened for edits', ts);
+    await store.put(updated);
+    return statePayload(leagueId, `${updated.name} reopened. You can edit scores and settings again.`);
+  }
+
+  async function createPlayer(body, ctx) {
     requireBody(body);
     const normalized = validatePlayer(body);
-    const items = await store.list();
-    const league = requireLeague(items);
+    const { items, league, leagueId } = ctx;
     const ts = clock();
     const id = randomUUID();
-    const item = { type: 'player', sk: skFor.player(id), id, ...normalized, createdAt: ts, updatedAt: ts };
+    const item = { type: 'player', sk: skFor.player(leagueId, id), leagueId, id, ...normalized, createdAt: ts, updatedAt: ts };
     const puts = [item];
     addActivityToPuts(league, 'player', `Added player · ${normalized.name}`, ts, puts);
     await store.batch(puts, []);
-    return statePayload(`${normalized.name} added to the player pool.`);
+    return statePayload(leagueId, `${normalized.name} added to the player pool.`);
   }
 
-  async function updatePlayer(id, body) {
+  async function updatePlayer(id, body, ctx) {
     requireBody(body);
-    const items = await store.list();
-    requireLeague(items);
+    const { items, league, leagueId } = ctx;
     const existing = items.find((i) => i.type === 'player' && i.id === id);
     if (!existing) throw new ApiError(404, 'Player not found.');
     const merged = {
@@ -216,16 +343,14 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     const normalized = validatePlayer(merged, existing);
     const ts = clock();
     const updated = { ...existing, ...normalized, updatedAt: ts };
-    const league = findLeague(items);
     const puts = [updated];
     addActivityToPuts(league, 'player', `Updated player · ${normalized.name}`, ts, puts);
     await store.batch(puts, []);
-    return statePayload(`${normalized.name} updated.`);
+    return statePayload(leagueId, `${normalized.name} updated.`);
   }
 
-  async function deletePlayer(id) {
-    const items = await store.list();
-    requireLeague(items);
+  async function deletePlayer(id, ctx) {
+    const { items, league, leagueId } = ctx;
     const existing = items.find((i) => i.type === 'player' && i.id === id);
     if (!existing) throw new ApiError(404, 'Player not found.');
     const teams = items.filter((i) => i.type === 'team');
@@ -238,37 +363,34 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
       const where = onTeam ? `on ${onTeam.name}'s roster` : inSub ? 'assigned as a substitute' : 'in recorded match lineups';
       throw new ApiError(409, `${existing.name} is ${where}. Deactivate the player instead to keep their history.`);
     }
-    const league = findLeague(items);
     const ts = clock();
     const puts = [];
     addActivityToPuts(league, 'player', `Removed player · ${existing.name}`, ts, puts);
     await store.batch(puts, [existing.sk]);
-    return statePayload(`${existing.name} removed.`);
+    return statePayload(leagueId, `${existing.name} removed.`);
   }
 
-  async function createTeam(body) {
+  async function createTeam(body, ctx) {
     requireBody(body);
-    const items = await store.list();
-    const league = requireLeague(items);
+    const { items, league, leagueId } = ctx;
     const teams = items.filter((i) => i.type === 'team');
     const normalized = validateTeam(body, null, teams.length);
     assertUniqueTeamName(teams, normalized.name);
     const ts = clock();
     const id = randomUUID();
     const item = {
-      type: 'team', sk: skFor.team(id), id, name: normalized.name, color: normalized.color,
+      type: 'team', sk: skFor.team(leagueId, id), leagueId, id, name: normalized.name, color: normalized.color,
       active: normalized.active, captainId: null, roster: [], createdAt: ts, updatedAt: ts,
     };
     const puts = [item];
     addActivityToPuts(league, 'team', `Created team · ${normalized.name}`, ts, puts);
     await store.batch(puts, []);
-    return statePayload(`${normalized.name} created. Add players to the roster next.`);
+    return statePayload(leagueId, `${normalized.name} created. Add players to the roster next.`);
   }
 
-  async function updateTeam(id, body) {
+  async function updateTeam(id, body, ctx) {
     requireBody(body);
-    const items = await store.list();
-    requireLeague(items);
+    const { items, league, leagueId } = ctx;
     const teams = items.filter((i) => i.type === 'team');
     const existing = teams.find((t) => t.id === id);
     if (!existing) throw new ApiError(404, 'Team not found.');
@@ -280,16 +402,14 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     }
     const ts = clock();
     const updated = { ...existing, ...normalized, updatedAt: ts };
-    const league = findLeague(items);
     const puts = [updated];
     addActivityToPuts(league, 'team', `Updated team · ${normalized.name}`, ts, puts);
     await store.batch(puts, []);
-    return statePayload(`${normalized.name} updated.`);
+    return statePayload(leagueId, `${normalized.name} updated.`);
   }
 
-  async function deleteTeam(id) {
-    const items = await store.list();
-    requireLeague(items);
+  async function deleteTeam(id, ctx) {
+    const { items, league, leagueId } = ctx;
     const teams = items.filter((i) => i.type === 'team');
     const existing = teams.find((t) => t.id === id);
     if (!existing) throw new ApiError(404, 'Team not found.');
@@ -306,19 +426,17 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
         puts.push({ ...w, subs: w.subs.filter((s) => s.teamId !== id), updatedAt: ts });
       }
     }
-    const league = findLeague(items);
     addActivityToPuts(league, 'team', `Deleted team · ${existing.name}`, ts, puts);
     const deletes = [existing.sk];
     await store.batch(puts, deletes);
-    return statePayload(`${existing.name} deleted. Its players are free agents again.`);
+    return statePayload(leagueId, `${existing.name} deleted. Its players are free agents again.`);
   }
 
-  async function addRosterPlayer(teamId, body) {
+  async function addRosterPlayer(teamId, body, ctx) {
     requireBody(body);
     const playerId = String(body.playerId || '');
     if (!playerId) throw new ApiError(400, 'Choose a player to add.');
-    const items = await store.list();
-    const league = requireLeague(items);
+    const { items, league, leagueId } = ctx;
     const teams = items.filter((i) => i.type === 'team');
     const team = teams.find((t) => t.id === teamId);
     if (!team) throw new ApiError(404, 'Team not found.');
@@ -339,12 +457,11 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     const puts = [updated];
     addActivityToPuts(league, 'roster', `${player.name} joined ${team.name}`, ts, puts);
     await store.batch(puts, []);
-    return statePayload(`${player.name} added to ${team.name}.`);
+    return statePayload(leagueId, `${player.name} added to ${team.name}.`);
   }
 
-  async function removeRosterPlayer(teamId, playerId) {
-    const items = await store.list();
-    const league = requireLeague(items);
+  async function removeRosterPlayer(teamId, playerId, ctx) {
+    const { items, league, leagueId } = ctx;
     const team = items.find((i) => i.type === 'team' && i.id === teamId);
     if (!team) throw new ApiError(404, 'Team not found.');
     if (!(team.roster || []).includes(playerId)) throw new ApiError(404, `${playerId} is not on this roster.`);
@@ -363,7 +480,7 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     }
     addActivityToPuts(league, 'roster', `${player?.name || 'Player'} removed from ${team.name}`, ts, puts);
     await store.batch(puts, []);
-    return statePayload(`${player?.name || 'Player'} removed from ${team.name}.`);
+    return statePayload(leagueId, `${player?.name || 'Player'} removed from ${team.name}.`);
   }
 
   function getWeek(items, n) {
@@ -378,13 +495,12 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     return matches.some((m) => m.weekNumber === weekNumber && m.status === 'final');
   }
 
-  async function setAvailability(n, body) {
+  async function setAvailability(n, body, ctx) {
     requireBody(body);
     const playerId = String(body.playerId || '');
     if (!playerId) throw new ApiError(400, 'playerId is required.');
     if (typeof body.available !== 'boolean') throw new ApiError(400, 'available must be true or false.');
-    const items = await store.list();
-    requireLeague(items);
+    const { items, leagueId } = ctx;
     const week = getWeek(items, n);
     const player = items.find((i) => i.type === 'player' && i.id === playerId);
     if (!player) throw new ApiError(404, 'Player not found.');
@@ -393,17 +509,16 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
       ...week, availability: { ...(week.availability || {}), [playerId]: body.available }, updatedAt: ts,
     };
     await store.put(updated);
-    return statePayload(`${player.name} marked ${body.available ? 'available' : 'unavailable'} for Week ${week.weekNumber}.`);
+    return statePayload(leagueId, `${player.name} marked ${body.available ? 'available' : 'unavailable'} for Week ${week.weekNumber}.`);
   }
 
-  async function addSub(n, body) {
+  async function addSub(n, body, ctx) {
     requireBody(body);
     const teamId = String(body.teamId || '');
     const outPlayerId = String(body.outPlayerId || '');
     const inPlayerId = String(body.inPlayerId || '');
     if (!teamId || !outPlayerId || !inPlayerId) throw new ApiError(400, 'Team, player out, and substitute are required.');
-    const items = await store.list();
-    const league = requireLeague(items);
+    const { items, league, leagueId } = ctx;
     const week = getWeek(items, n);
     const matches = items.filter((i) => i.type === 'match');
     if (weekHasFinal(matches, week.weekNumber)) {
@@ -440,12 +555,11 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     const puts = [updatedWeek];
     addActivityToPuts(league, 'sub', `Sub · Week ${week.weekNumber}: ${incoming.name} in for ${outName} (${team.name})`, ts, puts);
     await store.batch(puts, []);
-    return statePayload(`${incoming.name} will sub for ${outName} on ${team.name} in Week ${week.weekNumber}.`);
+    return statePayload(leagueId, `${incoming.name} will sub for ${outName} on ${team.name} in Week ${week.weekNumber}.`);
   }
 
-  async function removeSub(n, subId) {
-    const items = await store.list();
-    requireLeague(items);
+  async function removeSub(n, subId, ctx) {
+    const { items, league, leagueId } = ctx;
     const week = getWeek(items, n);
     const matches = items.filter((i) => i.type === 'match');
     if (weekHasFinal(matches, week.weekNumber)) {
@@ -453,19 +567,17 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     }
     const sub = (week.subs || []).find((s) => s.id === subId);
     if (!sub) throw new ApiError(404, 'Substitution not found.');
-    const league = findLeague(items);
     const ts = clock();
     const updated = { ...week, subs: week.subs.filter((s) => s.id !== subId), updatedAt: ts };
     const text = `Sub removed · Week ${week.weekNumber}: ${playerName(items, sub.inPlayerId)} no longer replaces ${playerName(items, sub.outPlayerId)}`;
     const puts = [updated];
     addActivityToPuts(league, 'sub', text, ts, puts);
     await store.batch(puts, []);
-    return statePayload('Substitution removed.');
+    return statePayload(leagueId, 'Substitution removed.');
   }
 
-  async function runAutoSchedule(weekNumbersInput) {
-    const items = await store.list();
-    const league = requireLeague(items);
+  async function runAutoSchedule(weekNumbersInput, ctx) {
+    const { items, league, leagueId } = ctx;
     const weeks = items.filter((i) => i.type === 'week').sort((a, b) => a.weekNumber - b.weekNumber);
     const matches = items.filter((i) => i.type === 'match');
     const teams = items.filter((i) => i.type === 'team');
@@ -511,7 +623,7 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
       for (const p of planned) {
         const id = randomUUID();
         puts.push({
-          type: 'match', sk: skFor.match(n, id), id, weekNumber: n, round: p.round, court: p.court, time: p.time,
+          type: 'match', sk: skFor.match(leagueId, n, id), leagueId, id, weekNumber: n, round: p.round, court: p.court, time: p.time,
           homeTeamId: p.homeTeamId, awayTeamId: p.awayTeamId, status: 'scheduled', games: [],
           createdAt: ts, updatedAt: ts, finalizedAt: null,
         });
@@ -529,10 +641,10 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     const msg = numbers.length === 1
       ? `Week ${numbers[0]} auto-scheduled: ${totalMatches} match${totalMatches === 1 ? '' : 'es'}${across}.`
       : `Auto-scheduled ${numbers.length} weeks with ${totalMatches} match${totalMatches === 1 ? '' : 'es'}${across}.`;
-    return statePayload(msg, { scheduledWeeks: numbers });
+    return statePayload(leagueId, msg, { scheduledWeeks: numbers });
   }
 
-  async function addMatch(n, body) {
+  async function addMatch(n, body, ctx) {
     requireBody(body);
     const homeTeamId = String(body.homeTeamId || '');
     const awayTeamId = String(body.awayTeamId || '');
@@ -540,8 +652,7 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     const time = String(body.time || '').trim();
     if (!homeTeamId || !awayTeamId) throw new ApiError(400, 'Choose both teams.');
     if (homeTeamId === awayTeamId) throw new ApiError(400, 'A team cannot play itself.');
-    const items = await store.list();
-    const league = requireLeague(items);
+    const { items, league, leagueId } = ctx;
     const week = getWeek(items, n);
     const teams = items.filter((i) => i.type === 'team');
     const home = teams.find((t) => t.id === homeTeamId);
@@ -564,16 +675,16 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     const id = randomUUID();
     const sortedTimes = [...league.timeSlots].sort();
     const item = {
-      type: 'match', sk: skFor.match(week.weekNumber, id), id, weekNumber: week.weekNumber,
+      type: 'match', sk: skFor.match(leagueId, week.weekNumber, id), leagueId, id, weekNumber: week.weekNumber,
       round: sortedTimes.indexOf(time) + 1, court, time, homeTeamId, awayTeamId, status: 'scheduled', games: [],
       createdAt: ts, updatedAt: ts, finalizedAt: null,
     };
     const puts = [item];
     if (week.scheduleSummary) puts.push({ ...week, scheduleSummary: null, updatedAt: ts });
-    const leagueItem = findLeague(items);
+    const leagueItem = league;
     addActivityToPuts(leagueItem, 'schedule', `Added match · Week ${week.weekNumber}: ${home.name} vs ${away.name}`, ts, puts);
     await store.batch(puts, []);
-    return statePayload(`${home.name} vs ${away.name} added to Week ${week.weekNumber}.`);
+    return statePayload(leagueId, `${home.name} vs ${away.name} added to Week ${week.weekNumber}.`);
   }
 
   function findMatch(items, id) {
@@ -582,12 +693,11 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     return match;
   }
 
-  async function putMatch(id, body) {
+  async function putMatch(id, body, ctx) {
     requireBody(body);
     const status = String(body.status || 'scheduled');
     if (status !== 'final' && status !== 'scheduled') throw new ApiError(400, 'Status must be scheduled or final.');
-    const items = await store.list();
-    const leagueItem = requireLeague(items);
+    const { items, league: leagueItem, leagueId } = ctx;
     const league = cleanLeagueOut(leagueItem);
     const match = findMatch(items, id);
     const week = items.find((i) => i.type === 'week' && i.weekNumber === match.weekNumber);
@@ -620,7 +730,7 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
       pushActivity(leaguePutCopy, 'result', `${wasFinal ? 'Score updated' : 'Final'} · Week ${match.weekNumber}: ${resultText}`, ts);
       puts.push(leaguePutCopy);
       await store.batch(puts, []);
-      return statePayload(`${wasFinal ? 'Score updated' : 'Match finalized'}: ${resultText}.`);
+      return statePayload(leagueId, `${wasFinal ? 'Score updated' : 'Match finalized'}: ${resultText}.`);
     }
 
     // Saving a draft. If this match was final, this retracts the result until finalized again.
@@ -632,28 +742,26 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
       puts.push(leaguePutCopy);
     }
     await store.batch(puts, []);
-    return statePayload(wasFinal
+    return statePayload(leagueId, wasFinal
       ? `Match reopened. ${home.name} vs ${away.name} is back on the schedule until re-finalized.`
       : 'Draft saved. Finalize the match when every game is complete.');
   }
 
-  async function reopenMatch(id) {
-    const items = await store.list();
-    requireLeague(items);
+  async function reopenMatch(id, ctx) {
+    const { items, league, leagueId } = ctx;
     const match = findMatch(items, id);
-    if (match.status !== 'final') return statePayload('Match is already open for scoring.');
+    if (match.status !== 'final') return statePayload(leagueId, 'Match is already open for scoring.');
     const teams = items.filter((i) => i.type === 'team');
     const ts = clock();
     const updated = { ...match, status: 'scheduled', games: [], finalizedAt: null, updatedAt: ts };
-    const leaguePutCopy = { ...findLeague(items) };
+    const leaguePutCopy = { ...league };
     pushActivity(leaguePutCopy, 'result', `Reopened · Week ${match.weekNumber}: ${teamName(teams, match.homeTeamId)} vs ${teamName(teams, match.awayTeamId)}`, ts);
     await store.batch([updated, leaguePutCopy], []);
-    return statePayload(`Match reopened. Enter or edit the scores, then finalize it again.`);
+    return statePayload(leagueId, `Match reopened. Enter or edit the scores, then finalize it again.`);
   }
 
-  async function deleteMatch(id) {
-    const items = await store.list();
-    requireLeague(items);
+  async function deleteMatch(id, ctx) {
+    const { items, league, leagueId } = ctx;
     const match = findMatch(items, id);
     if (match.status === 'final') throw new ApiError(409, 'Final results cannot be deleted. Reopen the match first.');
     const teams = items.filter((i) => i.type === 'team');
@@ -661,16 +769,16 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     const puts = [];
     const week = items.find((i) => i.type === 'week' && i.weekNumber === match.weekNumber);
     if (week?.scheduleSummary) puts.push({ ...week, scheduleSummary: null, updatedAt: ts });
-    const leaguePutCopy = { ...findLeague(items) };
+    const leaguePutCopy = { ...league };
     pushActivity(leaguePutCopy, 'schedule', `Removed match · Week ${match.weekNumber}: ${teamName(teams, match.homeTeamId)} vs ${teamName(teams, match.awayTeamId)}`, ts);
     puts.push(leaguePutCopy);
     await store.batch(puts, [match.sk]);
-    return statePayload('Match removed from the schedule.');
+    return statePayload(leagueId, 'Match removed from the schedule.');
   }
 
   // ── Router ────────────────────────────────────────────────────────────────
 
-  async function route({ method, relativePath, headers, body }) {
+  async function route({ method, relativePath, headers, body, query = {} }) {
     const rawSegments = relativePath.split('/').filter(Boolean);
     const segments = rawSegments.map((s) => {
       try { return decodeURIComponent(s); } catch { throw new ApiError(400, 'Malformed URL.'); }
@@ -678,6 +786,15 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     const parts = segments.map((s) => s.toLowerCase());
     const admin = safeEqual(headers['x-admin-pin'], pin);
     const n = parts.length;
+    const requestedLeagueId = String((query && (query.league || query.leagueId)) || headers['x-league-id'] || '').trim() || null;
+
+    async function activeCtx() {
+      const all = await listAll();
+      const league = resolveLeague(all, requestedLeagueId, { strict: !!requestedLeagueId });
+      if (!league) throw new ApiError(409, 'Set up the league first.');
+      assertLeagueActive(league);
+      return { all, league, leagueId: league.id, items: scopeItems(all, league.id) };
+    }
 
     if (method === 'GET' && parts[0] === 'health' && n === 1) {
       return { statusCode: 200, body: { ok: true, storage: store.kind, time: clock() } };
@@ -687,46 +804,52 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
       return { statusCode: 200, body: { ok: true } };
     }
     if (method === 'GET' && parts[0] === 'bootstrap' && n === 1) {
-      const items = await store.list();
-      return { statusCode: 200, body: buildState(items, { isAdmin: admin, storage: store.kind, now: clock() }) };
+      const all = await listAll();
+      const league = resolveLeague(all, requestedLeagueId);
+      return { statusCode: 200, body: bootstrapState(all, { leagueId: league ? league.id : null, isAdmin: admin }) };
     }
 
     // Everything below changes league data and requires the organizer PIN.
     if (!admin) throw new ApiError(401, 'Organizer access required. Enter the PIN to make changes.');
     requireBodyIfNeeded(method, body);
 
+    if (parts[0] === 'leagues') {
+      if (n === 1 && method === 'POST') return createLeague(body);
+      if (n === 3 && parts[2] === 'end' && method === 'POST') return endSeason(segments[1]);
+      if (n === 3 && parts[2] === 'reopen' && method === 'POST') return reopenSeason(segments[1]);
+    }
     if (parts[0] === 'league' && n === 1) {
-      if (method === 'PUT') return saveLeague(body);
+      if (method === 'PUT') return saveLeague(body, requestedLeagueId);
       throw new ApiError(405, 'Method not allowed.');
     }
     if (parts[0] === 'players') {
-      if (n === 1 && method === 'POST') return createPlayer(body);
-      if (n === 2 && method === 'PUT') return updatePlayer(segments[1], body);
-      if (n === 2 && method === 'DELETE') return deletePlayer(segments[1]);
+      if (n === 1 && method === 'POST') return createPlayer(body, await activeCtx());
+      if (n === 2 && method === 'PUT') return updatePlayer(segments[1], body, await activeCtx());
+      if (n === 2 && method === 'DELETE') return deletePlayer(segments[1], await activeCtx());
     }
     if (parts[0] === 'teams') {
-      if (n === 1 && method === 'POST') return createTeam(body);
-      if (n === 2 && method === 'PUT') return updateTeam(segments[1], body);
-      if (n === 2 && method === 'DELETE') return deleteTeam(segments[1]);
-      if (n === 3 && segments[2].toLowerCase() === 'roster' && method === 'POST') return addRosterPlayer(segments[1], body);
-      if (n === 4 && segments[2].toLowerCase() === 'roster' && method === 'DELETE') return removeRosterPlayer(segments[1], segments[3]);
+      if (n === 1 && method === 'POST') return createTeam(body, await activeCtx());
+      if (n === 2 && method === 'PUT') return updateTeam(segments[1], body, await activeCtx());
+      if (n === 2 && method === 'DELETE') return deleteTeam(segments[1], await activeCtx());
+      if (n === 3 && segments[2].toLowerCase() === 'roster' && method === 'POST') return addRosterPlayer(segments[1], body, await activeCtx());
+      if (n === 4 && segments[2].toLowerCase() === 'roster' && method === 'DELETE') return removeRosterPlayer(segments[1], segments[3], await activeCtx());
     }
     if (parts[0] === 'weeks' && n >= 3) {
       const weekNumber = Number(segments[1]);
       if (!Number.isInteger(weekNumber) || weekNumber < 1) throw new ApiError(400, 'Invalid week number.');
-      if (parts[2] === 'availability' && n === 3 && method === 'PATCH') return setAvailability(weekNumber, body);
-      if (parts[2] === 'subs' && n === 3 && method === 'POST') return addSub(weekNumber, body);
-      if (parts[2] === 'subs' && n === 4 && method === 'DELETE') return removeSub(weekNumber, segments[3]);
-      if (parts[2] === 'auto-schedule' && n === 3 && method === 'POST') return runAutoSchedule([weekNumber]);
-      if (parts[2] === 'matches' && n === 3 && method === 'POST') return addMatch(weekNumber, body);
+      if (parts[2] === 'availability' && n === 3 && method === 'PATCH') return setAvailability(weekNumber, body, await activeCtx());
+      if (parts[2] === 'subs' && n === 3 && method === 'POST') return addSub(weekNumber, body, await activeCtx());
+      if (parts[2] === 'subs' && n === 4 && method === 'DELETE') return removeSub(weekNumber, segments[3], await activeCtx());
+      if (parts[2] === 'auto-schedule' && n === 3 && method === 'POST') return runAutoSchedule([weekNumber], await activeCtx());
+      if (parts[2] === 'matches' && n === 3 && method === 'POST') return addMatch(weekNumber, body, await activeCtx());
     }
     if (parts[0] === 'schedule' && parts[1] === 'auto' && n === 2 && method === 'POST') {
-      return runAutoSchedule(Array.isArray(body?.weekNumbers) ? body.weekNumbers : null);
+      return runAutoSchedule(Array.isArray(body?.weekNumbers) ? body.weekNumbers : null, await activeCtx());
     }
     if (parts[0] === 'matches' && n >= 2) {
-      if (n === 2 && method === 'PUT') return putMatch(segments[1], body);
-      if (n === 2 && method === 'DELETE') return deleteMatch(segments[1]);
-      if (n === 3 && parts[2] === 'reopen' && method === 'POST') return reopenMatch(segments[1]);
+      if (n === 2 && method === 'PUT') return putMatch(segments[1], body, await activeCtx());
+      if (n === 2 && method === 'DELETE') return deleteMatch(segments[1], await activeCtx());
+      if (n === 3 && parts[2] === 'reopen' && method === 'POST') return reopenMatch(segments[1], await activeCtx());
     }
     throw new ApiError(404, 'Not found.');
   }
@@ -741,6 +864,12 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     const method = String(input.method || 'GET').toUpperCase();
     let path = String(input.path || '/');
     if (input.rawPath) path = String(input.rawPath);
+    const query = { ...(input.query || input.queryStringParameters || {}) };
+    const qIndex = path.indexOf('?');
+    if (qIndex >= 0) {
+      for (const [k, v] of new URLSearchParams(path.slice(qIndex + 1))) if (!(k in query)) query[k] = v;
+      path = path.slice(0, qIndex);
+    }
     // Accept both /api/... (local server + baked config) and bare /... (direct Function URL use).
     let relativePath = path.replace(/^\/api(?=\/|$)/i, '') || '/';
     if (!relativePath.startsWith('/')) relativePath = `/${relativePath}`;
@@ -756,7 +885,7 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
         }
       }
       if (['POST', 'PUT', 'PATCH'].includes(method) && body === undefined) body = {};
-      const out = await route({ method, relativePath, headers, body });
+      const out = await route({ method, relativePath, headers, body, query });
       return {
         statusCode: out.statusCode,
         headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },

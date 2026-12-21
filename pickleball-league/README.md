@@ -23,6 +23,12 @@ A small, self-contained league HQ for a recreational pickleball league:
   finals lock a week's substitutes until the match is reopened.
 - **Safe reopen** — a finalized match can be reopened, re-scored and finalized again; standings always
   recompute from finals.
+- **End of season & archives** — ending a season crowns the team at the top of the final standings,
+  archives the league as read-only (still fully browsable from the Leagues page) and can be reopened
+  later for corrections.
+- **Multiple leagues** — any number of leagues can run at the same time, each with its own players,
+  teams, weeks, matches and standings. Switch between them from the Leagues page or the sidebar league
+  card; new leagues can be created at any time without affecting active ones.
 
 The brand is **DinkLeague**. The app is a vanilla HTML/CSS/JS single-page app with no build step; the API
 is one AWS Lambda function with a single DynamoDB table. Everything is deployed from this folder with
@@ -188,29 +194,42 @@ storage is under a megabyte. The stack keeps its data and bucket on stack deleti
 
 One DynamoDB table with partition key `pk` (always `LEAGUE`) and sort key `sk`:
 
+Every item is scoped to a league id (`<id>`) so several leagues can share the table:
+
 | `type` | `sk` | Notes |
 | --- | --- | --- |
-| `league` | `LEAGUE` | Settings, courts, time slots, recent activity feed (last 60 entries) |
-| `player` | `PLAYER#<uuid>` | Name, DUPR, gender, active flag, optional contact fields |
-| `team` | `TEAM#<uuid>` | Name, colour, captain, active flag, roster (player ids) |
-| `week` | `WEEK#01` … | Date, availability map, substitutions, auto-scheduler report |
-| `match` | `MATCH#01#<uuid>` | Week, date/time/court, teams, status, games with lineups/scores |
+| `league` | `LEAGUE#<id>` | Settings, courts, time slots, `status` (`active`/`archived`), `endedAt`, `champion` snapshot, recent activity feed (last 60 entries) |
+| `player` | `LEAGUE#<id>#PLAYER#<uuid>` | Name, DUPR, gender, active flag, optional contact fields |
+| `team` | `LEAGUE#<id>#TEAM#<uuid>` | Name, colour, captain, active flag, roster (player ids) |
+| `week` | `LEAGUE#<id>#WEEK#01` … | Date, availability map, substitutions, auto-scheduler report |
+| `match` | `LEAGUE#<id>#MATCH#01#<uuid>` | Week, date/time/court, teams, status, games with lineups/scores |
 
-A single consistent `Query` loads the whole league, which is what `buildState()` turns into bootstrap
-state (league, players, teams, weeks, matches, computed standings, activity). Reads use
+Child items also carry `leagueId`. A single consistent `Query` loads every league in the table, which
+is what `buildState()` turns into bootstrap state for the selected league (league, players, teams,
+weeks, matches, computed standings, activity) plus the list of all leagues. Reads use
 `consistentRead: true`; writes use batch writes with retry on unprocessed items.
+
+Data created before multi-league support (flat `LEAGUE`, `PLAYER#…`, `TEAM#…` keys) is migrated
+automatically on the first read into a scoped league with id `main`, so existing deployments keep
+working with no manual step.
 
 ## API
 
 Base URL: local dev `/api`, production `<ApiBase>`. All responses are JSON with
-`cache-control: no-store`. Organizer routes require the `x-admin-pin` header.
+`cache-control: no-store`. Organizer routes require the `x-admin-pin` header. League-scoped routes
+accept `?league=<leagueId>` (or an `x-league-id` header); without it the newest active league is used.
+`GET /bootstrap` always returns every league summary in `state.leagues` and the selected id in
+`state.meta.selectedLeagueId`.
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/health` | public | `{ ok, storage, time }` |
 | `POST` | `/auth` | PIN | Verify the organizer PIN |
-| `GET` | `/bootstrap` | public (admin extras with PIN) | Full app state; contact fields and `meta.isAdmin` only with a valid PIN |
-| `PUT` | `/league` | admin | Create the league (+ weeks) or update settings (validated against existing schedules/results) |
+| `GET` | `/bootstrap` | public (admin extras with PIN) | Full app state for `?league=` plus all league summaries; contact fields and `meta.isAdmin` only with a valid PIN |
+| `PUT` | `/league` | admin | Create the league (+ weeks) if none exists, or update the selected league's settings (validated against existing schedules/results) |
+| `POST` | `/leagues` | admin | Create an additional league (+ weeks) with the same body as `PUT /league` |
+| `POST` | `/leagues/:id/end` | admin | End the season: crown the standings leader, set `status: "archived"` and freeze the league |
+| `POST` | `/leagues/:id/reopen` | admin | Reopen an archived season (clears the champion so it can be edited again) |
 | `POST` | `/players` | admin | Add player |
 | `PUT` / `DELETE` | `/players/:id` | admin | Edit / remove player (removal blocked if rostered, subbing or has match history) |
 | `POST` | `/teams` | admin | Create team |
@@ -260,6 +279,16 @@ or `413`.
   `N × (N − 1) ÷ 2` games, e.g. 3 games for 3 players or 6 games for 4), appearances stay balanced,
   and the two teams' pairings are matched into games in random order. Existing manual picks are kept;
   "Shuffle lineups" re-rolls all pairings when every spot is already full.
+- **Ending a season** — the champion is the top team in team standings among teams that played at
+  least one final match (same tiebreaks as standings; ties resolve deterministically by the final
+  tiebreak). Scheduled matches that were never finalized do not count, and the confirmation dialog
+  warns how many are pending. Ending sets `status: "archived"`, records `endedAt` and a `champion`
+  snapshot on the league item. Archived leagues are read-only: every mutation returns `409` until the
+  season is reopened, while all pages remain viewable.
+- **Multiple leagues** — each league has its own players, teams, weeks, matches, standings and
+  activity; an action on one league never touches another. Creating a new league never archives or
+  changes active leagues, so several can run concurrently, and archived leagues stay selectable from
+  the Leagues page (`#/leagues`).
 
 ## Folder layout
 

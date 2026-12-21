@@ -835,6 +835,36 @@ fieldset.field > small { font-weight: 500; color: var(--muted); font-size: 11.5p
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes bootSlide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
 
+/* ── Leagues, archives & champions ─────────────────────────────────────────── */
+
+.side-league { text-decoration: none; color: inherit; cursor: pointer; transition: background .15s, border-color .15s; width: 100%; }
+.side-league:hover { background: rgba(255, 255, 255, .11); border-color: rgba(255, 255, 255, .16); }
+.side-league > div { min-width: 0; }
+.side-league-switch { margin-left: auto; color: rgba(255, 255, 255, .5); display: inline-flex; flex: none; }
+
+.champion-banner { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; margin-bottom: 16px; background: linear-gradient(135deg, #FFF8E1, #F4F9E8); border-color: #E5D9A8; }
+.champion-mark { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 14px; background: var(--pine); color: var(--lime); flex: none; box-shadow: 0 6px 16px rgba(15, 61, 52, .22); }
+.champion-copy { min-width: 0; flex: 1 1 260px; }
+.champion-copy h2 { font-size: 21px; margin: 2px 0 3px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.champion-crown { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-body); font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #7A5807; background: #FFF0C2; border: 1px solid #EFD99B; padding: 3px 9px; border-radius: 99px; }
+.champion-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+
+.leagues-section { margin-top: 22px; }
+.leagues-section:first-of-type { margin-top: 0; }
+.leagues-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+.league-card { display: flex; flex-direction: column; gap: 10px; padding: 15px 17px; }
+.league-card.is-current { border-color: var(--pine); box-shadow: 0 0 0 1px var(--pine), var(--shadow-sm); }
+.league-card.is-archived { background: #F8F7F1; }
+.league-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.league-card-title { min-width: 0; }
+.league-card-title h3 { font-size: 19px; margin: 3px 0 2px; overflow-wrap: anywhere; }
+.league-champion { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 10px; background: #FFF8E1; border: 1px solid #EFE0AB; font-size: 12.75px; color: #5C4A12; }
+.league-champion .ico { color: #B08A1A; margin-top: 2px; }
+.league-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
+.end-season-panel { margin-top: 18px; border-color: #EBC4BC; background: #FFFAF8; }
+.end-season-actions { display: flex; justify-content: flex-end; }
+.hero-card-champion { background: linear-gradient(120deg, var(--pine) 0%, #1E5F4E 70%, #2C7A5E 100%); }
+
 /* ── Responsive ────────────────────────────────────────────────────────────── */
 
 @media (max-width: 1180px) {
@@ -855,9 +885,9 @@ fieldset.field > small { font-weight: 500; color: var(--muted); font-size: 11.5p
   .sidebar { display: none; }
   .mobile-top { position: sticky; top: 0; z-index: 40; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 16px; min-height: 56px; background: rgba(244, 242, 234, .95); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
   .mobile-top .brand-word { font-size: 21px; }
-  .mobile-nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 35; display: flex; justify-content: space-around; padding: 12px 24px; background: rgba(250, 249, 244, .8); backdrop-filter: blur(20px) saturate(180%); border-radius: 30px; margin: 16px 0; }
+  .mobile-nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 35; display: flex; justify-content: flex-start; gap: 2px; overflow-x: auto; padding: 12px 16px; background: rgba(250, 249, 244, .8); backdrop-filter: blur(20px) saturate(180%); border-radius: 30px; margin: 16px 0; }
   .mobile-nav::-webkit-scrollbar { display: none; }
-  .mobile-link { display: flex; flex-direction: column; align-items: center; padding: 7px 11px; border-radius: 99px; color: #4C5E56; font-size: 11px; font-weight: 600; text-decoration: none; }
+  .mobile-link { display: flex; flex-direction: column; align-items: center; flex: 1 0 auto; padding: 7px 10px; border-radius: 99px; color: #4C5E56; font-size: 11px; font-weight: 600; text-decoration: none; }
   .mobile-link .nav-badge { display: none; }
   .mobile-link:hover { background: rgba(15, 61, 52, .07); }
   .mobile-link.is-active { background: var(--pine); color: #fff; font-weight: 700; }
@@ -973,6 +1003,10 @@ fieldset.field > small { font-weight: 500; color: var(--muted); font-size: 11.5p
   .score-wrap .inline-note { font-size: 12.5px; flex-wrap: wrap; }
   .match-summary-row { padding: 8px 10px 9px; }
   .ms-side { font-size: 12.75px; }
+  .champion-banner { padding: 12px; gap: 10px; }
+  .champion-copy h2 { font-size: 18px; }
+  .champion-actions { width: 100%; margin-left: 0; }
+  .leagues-grid { grid-template-columns: 1fr; }
   .final-actions .btn { flex: 1 1 44%; }
   .final-verdict { font-size: 12.5px; }
   .toolbar { padding: 9px; }

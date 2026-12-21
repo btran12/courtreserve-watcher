@@ -420,3 +420,153 @@ test('singles league with draw scoring and under-the-lights lineup rules', async
   assert.equal(r.status, 400);
   assert.match(r.body.message, /exactly 1 player/);
 });
+
+test('ending a season crowns a champion and archives the league; concurrent leagues stay isolated', async (t) => {
+  const { api, cleanup } = await makeClient();
+  t.after(cleanup);
+  const seasonBody = {
+    ...leagueBody, name: 'Spring Dinks', season: 'Spring 2027', weeks: 1,
+    gamesPerMatch: 1, minRosterSize: 2, maxRosterSize: 4, minAvailablePerTeam: 2,
+    courts: ['Court 1'], timeSlots: ['18:00'],
+  };
+
+  // Create the first league through the original endpoint.
+  let r = await api('PUT', '/league', { body: seasonBody });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const firstId = r.body.state.league.id;
+  assert.ok(firstId, 'new leagues get an id');
+  assert.equal(r.body.state.league.status, 'active');
+  assert.equal(r.body.state.leagues.length, 1);
+
+  const players = [];
+  for (const name of ['Ann Ace', 'Bea Back', 'Cal Court', 'Dee Dink']) {
+    r = await api('POST', `/players?league=${firstId}`, { body: { name } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    players.push(r.body.state.players.find((p) => p.name === name));
+  }
+  const aces = (await api('POST', `/teams?league=${firstId}`, { body: { name: 'Alpha Aces' } })).body.state.teams.find((x) => x.name === 'Alpha Aces');
+  const bravo = (await api('POST', `/teams?league=${firstId}`, { body: { name: 'Bravo Bashers' } })).body.state.teams.find((x) => x.name === 'Bravo Bashers');
+  await api('POST', `/teams/${aces.id}/roster?league=${firstId}`, { body: { playerId: players[0].id } });
+  await api('POST', `/teams/${aces.id}/roster?league=${firstId}`, { body: { playerId: players[1].id } });
+  await api('POST', `/teams/${bravo.id}/roster?league=${firstId}`, { body: { playerId: players[2].id } });
+  await api('POST', `/teams/${bravo.id}/roster?league=${firstId}`, { body: { playerId: players[3].id } });
+  r = await api('POST', `/weeks/1/auto-schedule?league=${firstId}`, { body: {} });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const match = r.body.state.matches[0];
+  const homeRoster = r.body.state.teams.find((tm) => tm.id === match.homeTeamId).roster;
+  const awayRoster = r.body.state.teams.find((tm) => tm.id === match.awayTeamId).roster;
+  r = await api('PUT', `/matches/${match.id}?league=${firstId}`, {
+    body: { status: 'final', games: [{ homePlayers: homeRoster, awayPlayers: awayRoster, homeScore: 11, awayScore: 5 }] },
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+
+  // End the season.
+  r = await api('POST', `/leagues/${firstId}/end`, { body: {} });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.state.league.status, 'archived');
+  assert.ok(r.body.state.league.endedAt);
+  assert.equal(r.body.state.league.champion.name, r.body.state.teams.find((tm) => tm.id === match.homeTeamId).name);
+  assert.equal(r.body.state.league.champion.points, seasonBody.winPoints);
+  assert.equal(r.body.state.league.champion.wins, 1);
+  assert.equal(r.body.state.leagues.find((l) => l.id === firstId).status, 'archived');
+  assert.equal(r.body.state.leagues.find((l) => l.id === firstId).champion.name, r.body.state.league.champion.name);
+  assert.ok(r.body.state.activity.some((a) => a.type === 'season'));
+
+  // Archived leagues reject edits and cannot be ended twice.
+  r = await api('POST', `/players?league=${firstId}`, { body: { name: 'Late Larry' } });
+  assert.equal(r.status, 409);
+  assert.match(r.body.message, /archived/i);
+  r = await api('PUT', `/league?league=${firstId}`, { body: seasonBody });
+  assert.equal(r.status, 409);
+  assert.match(r.body.message, /archived/i);
+  r = await api('POST', `/leagues/${firstId}/end`, { body: {} });
+  assert.equal(r.status, 409);
+
+  // Create a second league while the first is archived.
+  r = await api('POST', '/leagues', { body: { ...seasonBody, name: 'Fall Dinks', season: 'Fall 2027', startDate: '2027-09-02' } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const secondId = r.body.state.league.id;
+  assert.notEqual(secondId, firstId);
+  assert.equal(r.body.state.league.name, 'Fall Dinks');
+  assert.equal(r.body.state.league.status, 'active');
+  assert.equal(r.body.state.players.length, 0, 'a new league starts with an empty player pool');
+  assert.equal(r.body.state.teams.length, 0);
+  assert.equal(r.body.state.matches.length, 0);
+  assert.equal(r.body.state.leagues.length, 2);
+
+  // The new league is independent from the archived one.
+  r = await api('POST', `/players?league=${secondId}`, { body: { name: 'New Nick' } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.state.players.map((p) => p.name), ['New Nick']);
+
+  // Revisit the archived league with all of its data intact.
+  r = await api('GET', `/bootstrap?league=${firstId}`, { pin: null });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.league.status, 'archived');
+  assert.equal(r.body.players.length, 4);
+  assert.equal(r.body.matches.length, 1);
+  assert.equal(r.body.matches[0].status, 'final');
+  assert.equal(r.body.standings.finalsCount, 1);
+  assert.equal(r.body.league.champion.name, r.body.standings.teams[0].name);
+  assert.equal(r.body.meta.selectedLeagueId, firstId);
+
+  // Default bootstrap picks the newest active league.
+  r = await api('GET', '/bootstrap', { pin: null });
+  assert.equal(r.body.league.id, secondId);
+
+  // Two active leagues can run at the same time.
+  r = await api('POST', '/leagues', { body: { ...seasonBody, name: 'Summer Dinks', season: 'Summer 2027', startDate: '2027-06-03' } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const thirdId = r.body.state.league.id;
+  r = await api('GET', '/bootstrap', { pin: null });
+  assert.equal(r.body.leagues.filter((l) => l.status === 'active').length, 2);
+  r = await api('GET', `/bootstrap?league=${secondId}`, { pin: null });
+  assert.deepEqual(r.body.players.map((p) => p.name), ['New Nick']);
+  r = await api('GET', `/bootstrap?league=${thirdId}`, { pin: null });
+  assert.equal(r.body.players.length, 0);
+
+  // Reopening an archived season makes it editable again and clears the champion.
+  r = await api('POST', `/leagues/${firstId}/reopen`, { body: {} });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.state.league.status, 'active');
+  assert.equal(r.body.state.league.champion, null);
+  assert.equal(r.body.state.league.endedAt, null);
+  r = await api('POST', `/players?league=${firstId}`, { body: { name: 'Back Again' } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.state.players.length, 5);
+  r = await api('GET', `/bootstrap?league=${secondId}`, { pin: null });
+  assert.deepEqual(r.body.players.map((p) => p.name), ['New Nick'], 'edits to one league never leak into another');
+});
+
+test('legacy flat league data migrates to a scoped league on first read', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dinkleague-legacy-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new FileStore(join(dir, 'legacy.json'));
+  await store.batch([
+    {
+      type: 'league', sk: 'LEAGUE', name: 'Legacy League', season: 'Old Season', venue: '',
+      startDate: '2026-01-01', weeks: 2, gameType: 'doubles', gamesPerMatch: 3, pointsToWin: 11, winBy: 2,
+      scoringType: 'side-out', winPoints: 2, drawPoints: 1, lossPoints: 0,
+      minRosterSize: 2, maxRosterSize: 4, minAvailablePerTeam: 2, maxSubsPerWeek: 2,
+      courts: ['Court 1'], timeSlots: ['18:30'], activity: [], createdAt: 1, updatedAt: 1,
+    },
+    { type: 'player', sk: 'PLAYER#p1', id: 'p1', name: 'Legacy Player', active: true, createdAt: 1, updatedAt: 1 },
+    { type: 'team', sk: 'TEAM#t1', id: 't1', name: 'Legacy Team', color: '#0E7A6B', active: true, roster: ['p1'], captainId: 'p1', createdAt: 1, updatedAt: 1 },
+    { type: 'week', sk: 'WEEK#01', weekNumber: 1, date: '2026-01-01', availability: {}, subs: [], scheduleSummary: null, createdAt: 1, updatedAt: 1 },
+    { type: 'week', sk: 'WEEK#02', weekNumber: 2, date: '2026-01-08', availability: {}, subs: [], scheduleSummary: null, createdAt: 1, updatedAt: 1 },
+  ]);
+  const app = createApp({ store, adminPin: PIN });
+  const res = await app.handle({ method: 'GET', rawPath: '/api/bootstrap' });
+  const body = JSON.parse(res.body);
+  assert.equal(res.statusCode, 200);
+  assert.equal(body.league.id, 'main');
+  assert.equal(body.league.name, 'Legacy League');
+  assert.equal(body.league.status, 'active');
+  assert.equal(body.players[0].name, 'Legacy Player');
+  assert.equal(body.teams[0].name, 'Legacy Team');
+  assert.equal(body.weeks.length, 2);
+  assert.equal(body.leagues.length, 1);
+  const stored = await store.list();
+  assert.ok(stored.every((i) => String(i.sk).startsWith('LEAGUE#')), 'legacy rows are rewritten with league-scoped keys');
+  assert.ok(stored.every((i) => i.sk === 'LEAGUE#main' || i.leagueId === 'main'));
+});

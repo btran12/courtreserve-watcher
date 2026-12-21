@@ -633,8 +633,12 @@ export function planWeekSchedule({ league, teams, players, week, historyMatches 
 export function cleanLeagueOut(item) {
   const ppg = playersPerGameFor(item.gameType);
   return {
+    id: item.id || null,
     name: item.name, season: item.season || '', venue: item.venue || '',
     startDate: item.startDate, weeks: item.weeks,
+    status: item.status === 'archived' ? 'archived' : 'active',
+    endedAt: item.endedAt || null,
+    champion: item.champion ? JSON.parse(JSON.stringify(item.champion)) : null,
     gameType: item.gameType, playersPerGame: ppg,
     gamesPerMatch: item.gamesPerMatch, pointsToWin: item.pointsToWin, winBy: item.winBy,
     scoringType: item.scoringType,

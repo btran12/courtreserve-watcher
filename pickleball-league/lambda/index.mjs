@@ -14,6 +14,7 @@ export const handler = async (event = {}) => {
   return app.handle({
     method,
     rawPath: event.rawPath || event.path || '/',
+    query: event.queryStringParameters || {},
     headers: event.headers || {},
     body,
   });

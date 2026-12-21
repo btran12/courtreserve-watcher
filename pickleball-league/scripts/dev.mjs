@@ -100,7 +100,8 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       let body;
       if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) body = await readBody(req);
-      const out = await app.handle({ method: req.method, rawPath: url.pathname, headers: req.headers, body });
+      const query = Object.fromEntries(url.searchParams.entries());
+      const out = await app.handle({ method: req.method, rawPath: url.pathname, query, headers: req.headers, body });
       res.writeHead(out.statusCode, {
         ...(out.headers || {}),
         'access-control-allow-origin': '*',

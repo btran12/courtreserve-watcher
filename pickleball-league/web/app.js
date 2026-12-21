@@ -15,7 +15,7 @@
   const TEAM_COLORS = ['#0E7A6B', '#2563EB', '#E4572E', '#8B5CF6', '#D97706', '#DB2777', '#0891B2', '#4D7C0F', '#475569', '#B91C1C'];
   const GENDER_LABELS = { '': '', M: 'Man', F: 'Woman', X: 'Other' };
   const STEP_LABELS = ['League basics', 'Format & scoring', 'Rosters & schedule', 'Review'];
-  const PAGE_NAMES = ['home', 'schedule', 'courtside', 'score', 'standings', 'teams', 'players', 'setup'];
+  const PAGE_NAMES = ['home', 'schedule', 'courtside', 'score', 'standings', 'teams', 'players', 'setup', 'leagues', 'new-league'];
 
   // ── Tiny helpers ───────────────────────────────────────────────────────────
 
@@ -135,6 +135,9 @@
     list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
     dot: '<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
     zap: '<path d="M13 2 3 14h8l-1 8 10-12h-8Z"/>',
+    folders: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+    flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+    archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/>',
   };
 
   function icon(name, size = 18, cls = '') {
@@ -162,6 +165,7 @@
 
   const S = {
     data: null, admin: false, pin: ssGet('dinkleague_pin') || '',
+    leagueId: lsGet('dinkleague_league') || null, leagues: [],
     booted: false, loading: true, loadError: null, refreshing: false,
     route: { name: 'home', query: new URLSearchParams() },
     wizard: null, modal: null, modalBusy: false,
@@ -181,8 +185,16 @@
     for (const w of d.weeks || []) IDX.weeks.set(w.weekNumber, w);
     for (const m of d.matches || []) IDX.matches.set(m.id, m);
   }
-  function setData(d) { S.data = d; rebuildIndexes(); }
+  function setData(d) {
+    S.data = d; rebuildIndexes();
+    S.leagues = Array.isArray(d?.leagues) ? d.leagues : [];
+    const selected = d?.meta?.selectedLeagueId || d?.league?.id || null;
+    if (selected && selected !== S.leagueId) { S.leagueId = selected; lsSet('dinkleague_league', selected); }
+    else if (!selected && S.leagueId && S.leagues.length) { S.leagueId = null; lsSet('dinkleague_league', null); }
+  }
   const league = () => S.data?.league || null;
+  const isArchived = () => league()?.status === 'archived';
+  const canManage = () => S.admin && !isArchived();
   const teamById = (id) => IDX.teams.get(id) || { id, name: 'Unknown team', color: '#64748B', roster: [], active: false };
   const playerById = (id) => IDX.players.get(id) || { id, name: 'Unknown player', active: false, gender: '', dupr: null };
   const weekByNumber = (n) => IDX.weeks.get(Number(n)) || null;
@@ -279,8 +291,9 @@
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (withPin && S.pin) headers['x-admin-pin'] = S.pin;
     let res;
+    const url = S.leagueId ? `${API_BASE}${path}${path.includes('?') ? '&' : '?'}league=${encodeURIComponent(S.leagueId)}` : `${API_BASE}${path}`;
     try {
-      res = await fetch(`${API_BASE}${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, cache: 'no-store' });
+      res = await fetch(url, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, cache: 'no-store' });
     } catch {
       throw new ApiError('Cannot reach the league server. Check your connection and try again.', 0);
     }
@@ -884,8 +897,8 @@
       <div class="match-side">
         ${statusPill(m.status)}
         <div class="match-side-actions">
-          <a class="btn btn-sm ${final ? 'btn-outline' : 'btn-primary'}" href="#/score/${esc(m.id)}">${icon(final ? 'list' : 'play', 14)} ${final ? 'Result' : (S.admin ? 'Score' : 'Open')}</a>
-          ${S.admin && !final ? `<button type="button" class="icon-btn icon-btn-sm icon-btn-danger" data-action="delete-match" data-id="${esc(m.id)}" title="Remove match" aria-label="Remove match ${esc(homeTeam.name)} vs ${esc(awayTeam.name)}">${icon('trash', 15)}</button>` : ''}
+          <a class="btn btn-sm ${final ? 'btn-outline' : 'btn-primary'}" href="#/score/${esc(m.id)}">${icon(final ? 'list' : 'play', 14)} ${final ? 'Result' : (canManage() ? 'Score' : 'Open')}</a>
+          ${canManage() && !final ? `<button type="button" class="icon-btn icon-btn-sm icon-btn-danger" data-action="delete-match" data-id="${esc(m.id)}" title="Remove match" aria-label="Remove match ${esc(homeTeam.name)} vs ${esc(awayTeam.name)}">${icon('trash', 15)}</button>` : ''}
         </div>
       </div>
     </article>`;
@@ -900,12 +913,41 @@
     { id: 'standings', label: 'Standings', icon: 'trophy', href: '#/standings' },
     { id: 'teams', label: 'Teams', icon: 'users', href: '#/teams' },
     { id: 'players', label: 'Players', icon: 'user', href: '#/players' },
+    { id: 'leagues', label: 'Leagues', icon: 'folders', href: '#/leagues' },
     { id: 'setup', label: 'Setup', icon: 'settings', href: '#/setup' },
   ];
 
+  function championRecord(ch) {
+    if (!ch) return '';
+    const parts = [plural(ch.points, 'pt'), `${ch.wins}W–${ch.losses}L${ch.draws ? `–${ch.draws}D` : ''}`];
+    if (ch.played != null) parts.push(plural(ch.played, 'match', 'matches'));
+    if (ch.gameWins != null) parts.push(`${ch.gameWins}–${ch.gameLosses} games`);
+    return parts.join(' · ');
+  }
+
+  function renderArchivedBanner() {
+    const l = league(); if (!l || l.status !== 'archived') return '';
+    const ch = l.champion;
+    const ended = l.endedAt ? fmtDate(new Date(l.endedAt).toISOString().slice(0, 10), { year: true }) : '';
+    return `<section class="champion-banner panel" role="status">
+      <span class="champion-mark" aria-hidden="true">${icon('trophy', 24)}</span>
+      <div class="champion-copy">
+        <p class="eyebrow">Season ended${ended ? ` · ${esc(ended)}` : ''} · Archived league</p>
+        ${ch
+          ? `<h2>${esc(ch.name)} <span class="champion-crown">${icon('crown', 17)} season champion</span></h2>
+             <p class="muted small">${esc(l.name)}${l.season ? ` · ${esc(l.season)}` : ''} · ${esc(championRecord(ch))}</p>`
+          : `<h2>Season ended</h2><p class="muted small">No final matches were recorded, so no champion was crowned.</p>`}
+      </div>
+      <div class="champion-actions">
+        ${S.admin ? `<button type="button" class="btn btn-sm btn-outline" data-action="reopen-season">${icon('rotate', 15)} Reopen season</button>` : ''}
+        <button type="button" class="btn btn-sm btn-primary" data-action="new-league">${icon('plus', 15)} New league</button>
+      </div>
+    </section>`;
+  }
+
   function renderShell(viewHtml) {
     const l = league();
-    const active = S.route.name;
+    const active = S.route.name === 'new-league' ? 'leagues' : S.route.name;
     const readyCount = (S.data.matches || []).filter((m) => m.status !== 'final').length;
     const badges = {
       courtside: readyCount || '', teams: activeTeams().length || '', players: (S.data.players || []).length || '',
@@ -915,10 +957,11 @@
     return `<div class="app-shell">
       <aside class="sidebar">
         <a class="brand brand-side" href="#/home" aria-label="DinkLeague home">${brandMark(38)}${logoWord(true)}</a>
-        <div class="side-league">
-          <span class="side-league-mark" aria-hidden="true">${icon('trophy', 16)}</span>
-          <div><strong>${esc(l.name)}</strong><small>${esc([l.season, `${l.weeks} weeks`].filter(Boolean).join(' · '))}</small></div>
-        </div>
+        <a class="side-league" href="#/leagues" title="Switch league or start a new one">
+          <span class="side-league-mark" aria-hidden="true">${icon(l.status === 'archived' ? 'archive' : 'trophy', 16)}</span>
+          <div><strong>${esc(l.name)}</strong><small>${esc([l.season, l.status === 'archived' ? 'Season ended' : `${l.weeks} weeks`].filter(Boolean).join(' · '))}</small></div>
+          <span class="side-league-switch" aria-hidden="true">${icon('swap', 14)}</span>
+        </a>
         <nav class="side-nav" aria-label="Main navigation">${NAV_ITEMS.map((it) => link(it, 'side-link')).join('')}</nav>
         <div class="side-foot">
           <div class="storage-chip" title="Where league data is stored">${icon('cloud', 15)}<span>${esc(storage)}</span></div>
@@ -931,7 +974,7 @@
           ${adminChip()}
         </header>
         <nav class="mobile-nav" aria-label="Main navigation">${NAV_ITEMS.map((it) => link(it, 'mobile-link')).join('')}</nav>
-        <main class="page" id="main">${viewHtml}</main>
+        <main class="page" id="main">${renderArchivedBanner()}${viewHtml}</main>
       </div>
     </div>`;
   }
@@ -960,8 +1003,8 @@
     }
     S.scoring = null;
     if (!league()) { document.title = 'DinkLeague · Pickleball league HQ'; app.innerHTML = renderOnboarding(); return; }
-    const views = { home: renderHome, schedule: renderSchedule, courtside: renderCourtside, standings: renderStandings, teams: renderTeams, players: renderPlayers, setup: renderSetup };
-    const names = { home: 'Home', schedule: 'Schedule', courtside: 'Courtside', standings: 'Standings', teams: 'Teams', players: 'Players', setup: 'Setup' };
+    const views = { home: renderHome, schedule: renderSchedule, courtside: renderCourtside, standings: renderStandings, teams: renderTeams, players: renderPlayers, setup: renderSetup, leagues: renderLeagues, 'new-league': renderNewLeague };
+    const names = { home: 'Home', schedule: 'Schedule', courtside: 'Courtside', standings: 'Standings', teams: 'Teams', players: 'Players', setup: 'Setup', leagues: 'Leagues', 'new-league': 'New league' };
     document.title = `${names[S.route.name] || 'Home'} · ${league().name} · DinkLeague`;
     app.innerHTML = renderShell((views[S.route.name] || renderHome)());
   }
@@ -1025,7 +1068,7 @@
     }
     let games = normalizeGamesForConsole(match, match.games);
     let activeGame = 0; let restored = false; let restoredAt = null;
-    const draft = S.admin ? readDraft(matchId) : null;
+    const draft = canManage() ? readDraft(matchId) : null;
     if (draft && Array.isArray(draft.games) && Number(draft.baseUpdatedAt || 0) === Number(match.updatedAt || 0)) {
       if (draft.games.length >= 1 && draft.games.length <= league().gamesPerMatch) {
         games = normalizeGamesForConsole(match, draft.games);
@@ -1040,7 +1083,7 @@
   function readDraft(matchId) { return lsGet(draftKey(matchId)); }
   function removeDraft(matchId) { lsSet(draftKey(matchId), null); }
   function autosaveLocal() {
-    const sc = S.scoring; if (!sc || sc.saving || !S.admin) return;
+    const sc = S.scoring; if (!sc || sc.saving || !canManage()) return;
     const match = IDX.matches.get(sc.matchId); if (!match || match.status === 'final') return;
     const now = Date.now();
     lsSet(draftKey(sc.matchId), { savedAt: now, baseUpdatedAt: match.updatedAt || 0, games: sc.games, activeGame: sc.activeGame });
@@ -1064,7 +1107,7 @@
   }
 
   function adjustScore(side, delta) {
-    const sc = S.scoring; if (!sc || !S.admin || sc.saving) return;
+    const sc = S.scoring; if (!sc || !canManage() || sc.saving) return;
     const match = IDX.matches.get(sc.matchId); if (!match || match.status === 'final') return;
     const g = sc.games[sc.activeGame]; if (!g) return;
     const key = side === 'home' ? 'homeScore' : 'awayScore';
@@ -1076,7 +1119,7 @@
   }
 
   function toggleLineup(side, playerId) {
-    const sc = S.scoring; if (!sc || !S.admin || sc.saving) return;
+    const sc = S.scoring; if (!sc || !canManage() || sc.saving) return;
     const match = IDX.matches.get(sc.matchId); if (!match || match.status === 'final') return;
     const g = sc.games[sc.activeGame]; if (!g) return;
     const key = side === 'home' ? 'homePlayers' : 'awayPlayers';
@@ -1093,7 +1136,7 @@
   }
 
   function suggestActiveLineups() {
-    const sc = S.scoring; if (!sc || !S.admin || sc.saving) return;
+    const sc = S.scoring; if (!sc || !canManage() || sc.saving) return;
     const match = IDX.matches.get(sc.matchId); if (!match || match.status === 'final') return;
     const l = league();
     const full = allLineupsFull(sc.games, l.playersPerGame);
@@ -1145,7 +1188,7 @@
   async function submitScoring(status) {
     const sc = S.scoring; if (!sc || sc.saving) return;
     const match = IDX.matches.get(sc.matchId); if (!match) return;
-    if (!S.admin) { openAuthModal('Unlock organizer mode to score and save matches.'); return; }
+    if (!requireAdmin('Unlock organizer mode to score and save matches.')) return;
     if (match.status === 'final') return;
     if (status === 'final') {
       const problem = clientFinalProblem(sc.games);
@@ -1192,7 +1235,7 @@
   async function finalizeWithConfirm() {
     const sc = S.scoring; if (!sc || sc.saving) return;
     const match = IDX.matches.get(sc.matchId); if (!match) return;
-    if (!S.admin) { openAuthModal('Unlock organizer mode to finalize the match.'); return; }
+    if (!requireAdmin('Unlock organizer mode to finalize the match.')) return;
     const problem = clientFinalProblem(sc.games);
     if (problem) {
       sc.error = problem; sc.notice = '';
@@ -1218,7 +1261,7 @@
     const sc = S.scoring; const id = sc?.matchId || S.route.id;
     const match = IDX.matches.get(id);
     if (!match) return;
-    if (!S.admin) { openAuthModal('Unlock organizer mode to reopen a final match.'); return; }
+    if (!requireAdmin('Unlock organizer mode to reopen a final match.')) return;
     const homeTeam = teamById(match.homeTeamId); const awayTeam = teamById(match.awayTeamId);
     const ok = await confirmDialog({
       eyebrow: `Week ${match.weekNumber} · ${homeTeam.name} vs ${awayTeam.name}`,
@@ -1339,14 +1382,16 @@
     const g = sc.games[activeIdx];
     const validCount = sc.games.filter(isGameValid).length;
     const doneSum = summaryOf({ games: sc.games.filter(isGameValid) });
-    const canEdit = S.admin && !sc.saving;
+    const canEdit = canManage() && !sc.saving;
     const lineupsFull = allLineupsFull(sc.games, l.playersPerGame);
     const hint = gameHintHtml(g, homeTeam, awayTeam, activeIdx);
     const restoreBanner = sc.restored
       ? `<div class="inline-note note-info score-banner">${icon('clock', 16)}<span><strong>Restored an unsaved draft</strong> from this device (${esc(relTime(sc.restoredAt))}). It has not been sent to the league yet — save or finalize when ready.</span><button type="button" class="btn btn-sm btn-ghost" data-action="discard-local-draft">Discard draft</button></div>`
       : '';
-    const readonlyBanner = !S.admin
-      ? `<div class="inline-note note-warn score-banner">${icon('lock', 16)}<span>You\u2019re viewing the scoring console in read-only mode. Unlock organizer mode to keep score.</span><button type="button" class="btn btn-sm btn-primary" data-action="open-auth">Unlock</button></div>`
+    const readonlyBanner = !canManage()
+      ? (isArchived()
+        ? `<div class="inline-note note-warn score-banner">${icon('archive', 16)}<span>This season is archived and read-only. Reopen the season to edit scores.</span></div>`
+        : `<div class="inline-note note-warn score-banner">${icon('lock', 16)}<span>You\u2019re viewing the scoring console in read-only mode. Unlock organizer mode to keep score.</span><button type="button" class="btn btn-sm btn-primary" data-action="open-auth">Unlock</button></div>`)
       : '';
     const tabs = sc.games.map((gg, i) => {
       const valid = isGameValid(gg);
@@ -1378,11 +1423,13 @@
         ? `<span class="text-danger">${icon('alert', 15)} Not saved — fix the issue above</span>`
         : sc.backupSavedAt
           ? `<span class="muted">${icon('check', 15)} ${sc.notice ? esc(sc.notice) : 'Local backup on this device'}</span>`
-          : `<span class="muted">${icon('shield', 15)} ${S.admin ? 'Changes stay on this device until you save' : 'Read-only preview'}</span>`;
-    const footer = S.admin
+          : `<span class="muted">${icon('shield', 15)} ${canManage() ? 'Changes stay on this device until you save' : isArchived() ? 'Archived season · read-only' : 'Read-only preview'}</span>`;
+    const footer = canManage()
       ? `<button type="button" class="btn btn-ghost" data-action="save-draft" ${sc.saving ? 'disabled' : ''}>${icon('cloud', 16)} Save draft</button>
          <button type="button" class="btn btn-lime" data-action="finalize-match" ${sc.saving ? 'disabled' : ''}>${icon('check', 17)} ${sc.saving ? 'Saving…' : 'Finalize match'}</button>`
-      : `<button type="button" class="btn btn-primary" data-action="open-auth">${icon('unlock', 16)} Unlock to score</button>`;
+      : isArchived()
+        ? `<span class="muted small">${icon('archive', 16)} Season archived</span>`
+        : `<button type="button" class="btn btn-primary" data-action="open-auth">${icon('unlock', 16)} Unlock to score</button>`;
 
     return `<div class="score-shell">
       ${scoreTopbar(match, homeTeam, awayTeam)}
@@ -1402,7 +1449,7 @@
           <section class="panel lineups-panel">
             <div class="section-head">
               <div><h2>Game ${activeIdx + 1} lineups</h2><p>${l.gameType === 'singles' ? 'Pick 1 player per side for this game. Suggested lineups rotate fairly through the available players.' : 'Pick 2 players per side for this game. Suggested lineups rotate partners so every teammate pairs up before repeating, and cross-team matchups are shuffled.'}</p></div>
-              ${S.admin ? `<button type="button" class="btn btn-sm btn-ghost" data-action="suggest-lineups" ${sc.saving ? 'disabled' : ''}>${icon('sparkles', 15)} ${lineupsFull ? 'Shuffle lineups' : 'Auto-fill empty spots'}</button>` : ''}
+              ${canManage() ? `<button type="button" class="btn btn-sm btn-ghost" data-action="suggest-lineups" ${sc.saving ? 'disabled' : ''}>${icon('sparkles', 15)} ${lineupsFull ? 'Shuffle lineups' : 'Auto-fill empty spots'}</button>` : ''}
             </div>
             <div class="lineups-grid">
               ${lineupColumn(homeTeam, 'home', g, week, canEdit)}
@@ -1433,8 +1480,11 @@
     const date = match.date || weekByNumber(match.weekNumber)?.date || '';
     const banner = S.scoreBanner && S.scoreBanner.matchId === match.id
       ? `<div class="inline-note note-ok score-banner">${icon('check', 16)}<span>${esc(S.scoreBanner.text)}</span></div>` : '';
-    const readonly = !S.admin
-      ? `<div class="inline-note note-warn score-banner">${icon('lock', 16)}<span>Final results are public to view. Only an organizer with the PIN can reopen a match to correct a score.</span></div>` : '';
+    const readonly = !canManage()
+      ? (isArchived()
+        ? `<div class="inline-note note-warn score-banner">${icon('archive', 16)}<span>This season is archived. Reopen the season to edit scores or finalize matches again.</span></div>`
+        : `<div class="inline-note note-warn score-banner">${icon('lock', 16)}<span>Final results are public to view. Only an organizer with the PIN can reopen a match to correct a score.</span></div>`)
+      : '';
     const gameCards = (match.games || []).map((g, i) => {
       const hw = g.homeScore > g.awayScore; const valid = isGameValid(g);
       const row = (team, players, score, won) => `<div class="final-game-row ${won ? 'is-winner' : ''}">
@@ -1471,7 +1521,11 @@
           <div class="final-actions">
             <a class="btn btn-primary" href="#/courtside">${icon('arrow-left', 16)} Back to courtside</a>
             <a class="btn btn-outline" href="#/schedule?week=${match.weekNumber}">${icon('calendar', 16)} Week ${match.weekNumber} schedule</a>
-            ${S.admin ? `<button type="button" class="btn btn-danger-outline" data-action="reopen-match">${icon('rotate', 16)} Reopen &amp; edit score</button>` : `<button type="button" class="btn btn-ghost" data-action="open-auth">${icon('unlock', 16)} Organizer sign in</button>`}
+            ${canManage()
+              ? `<button type="button" class="btn btn-danger-outline" data-action="reopen-match">${icon('rotate', 16)} Reopen &amp; edit score</button>`
+              : S.admin
+                ? ''
+                : `<button type="button" class="btn btn-ghost" data-action="open-auth">${icon('unlock', 16)} Organizer sign in</button>`}
           </div>
         </div>
       </div>
@@ -1513,6 +1567,8 @@
 
   function renderHome() {
     const l = league(); const d = S.data;
+    const archived = l.status === 'archived';
+    const champion = archived ? l.champion : null;
     const players = d.players || []; const allTeams = d.teams || []; const teams = activeTeams();
     const matches = d.matches || [];
     const finals = matches.filter((m) => m.status === 'final');
@@ -1523,7 +1579,8 @@
     const weekMatches = nextWeek ? matchesForWeek(nextWeek.weekNumber) : [];
     const weekFinals = weekMatches.filter((m) => m.status === 'final').length;
     const toScore = weekMatches.length - weekFinals;
-    const leader = (d.standings.teams || []).find((t) => t.played > 0) || null;
+    const standingsLeader = (d.standings.teams || []).find((t) => t.played > 0) || null;
+    const leader = champion || standingsLeader;
     const canAuto = rosterReady >= 2;
     const steps = [
       { done: players.length > 0, label: 'Add players to the pool', hint: players.length ? plural(players.length, 'player') + ' in the directory' : 'No players yet', href: '#/players', cta: players.length ? 'Players' : 'Add players' },
@@ -1531,21 +1588,22 @@
       { done: matches.length > 0, label: 'Auto-schedule a league night', hint: matches.length ? `${plural(matches.length, 'match', 'matches')} on the calendar` : 'Nothing scheduled yet', href: '#/schedule', cta: 'Schedule' },
       { done: finals.length > 0, label: 'Score a match courtside', hint: finals.length ? `${plural(finals.length, 'final result')} recorded` : 'No final results yet', href: '#/courtside', cta: 'Courtside' },
     ];
-    const showChecklist = !(players.length && teams.length >= 2 && matches.length > 0);
-    const weekEmptyCta = S.admin && canAuto
+    const showChecklist = !archived && !(players.length && teams.length >= 2 && matches.length > 0);
+    const weekEmptyCta = canManage() && canAuto
       ? `<button type="button" class="btn btn-primary" data-action="schedule-auto-week" data-week="${nextWeek.weekNumber}">${icon('sparkles', 16)} Auto-schedule week ${nextWeek.weekNumber}</button>`
       : `<a class="btn btn-outline" href="#/schedule?week=${nextWeek.weekNumber}">${icon('calendar', 16)} Open week ${nextWeek.weekNumber}</a>`;
 
-    return `${pageHead({
-      eyebrow: `League HQ${l.season ? ` · ${l.season}` : ''}`,
-      title: esc(l.name),
-      subtitle: esc([l.venue, `${plural(l.weeks, 'week')}`, l.gameType === 'singles' ? 'Singles' : 'Doubles', `${plural(l.gamesPerMatch, 'game')} per team each week`].filter(Boolean).join(' · ')),
-      actions: `<a class="btn btn-outline" href="#/schedule">${icon('calendar', 16)} Schedule</a><a class="btn btn-primary" href="#/courtside">${icon('target', 16)} Courtside</a>`,
-    })}
-    ${showChecklist ? renderChecklist(steps) : ''}
-    <section class="hero-card">
-      <div class="hero-card-copy">
-        <p class="eyebrow on-dark">Next league night</p>
+    const heroCopy = archived
+      ? `<p class="eyebrow on-dark">Season complete${l.season ? ` · ${esc(l.season)}` : ''}</p>
+        ${champion
+          ? `<h2>${esc(champion.name)} <span class="hero-dot">·</span> Season champions</h2>
+             <p class="hero-sub">${icon('trophy', 15)} ${plural(champion.points, 'pt')} <span class="sep">·</span> ${champion.wins}W–${champion.losses}L${champion.draws ? `–${champion.draws}D` : ''} <span class="sep">·</span> ${champion.gameWins}–${champion.gameLosses} games</p>`
+          : `<h2>Season ended</h2><p class="hero-sub">No final matches were recorded, so no champion was crowned.</p>`}
+        <div class="hero-actions">
+          <a class="btn btn-lime" href="#/standings">${icon('trophy', 16)} Final standings</a>
+          <a class="btn btn-hero-ghost" href="#/leagues">${icon('folders', 16)} All leagues</a>
+        </div>`
+      : `<p class="eyebrow on-dark">Next league night</p>
         <h2>Week ${nextWeek.weekNumber} <span class="hero-dot">·</span> ${esc(fmtDateLong(nextWeek.date))}</h2>
         <p class="hero-sub">${l.venue ? `${icon('map-pin', 15)} ${esc(l.venue)} <span class="sep">·</span> ` : ''}${icon('clock', 15)} ${l.timeSlots.map(fmtTime).map(esc).join(', ')} <span class="sep">·</span> ${icon('users', 15)} ${plural(l.courts.length, 'court')}</p>
         <div class="hero-pills">
@@ -1556,8 +1614,17 @@
         <div class="hero-actions">
           <a class="btn btn-lime" href="#/schedule?week=${nextWeek.weekNumber}">${icon('calendar', 16)} Week ${nextWeek.weekNumber} schedule</a>
           ${toScore > 0 ? `<a class="btn btn-hero-ghost" href="#/courtside">${icon('target', 16)} Open courtside</a>` : ''}
-        </div>
-      </div>
+        </div>`;
+
+    return `${pageHead({
+      eyebrow: archived ? `League archive${l.season ? ` · ${esc(l.season)}` : ''}` : `League HQ${l.season ? ` · ${l.season}` : ''}`,
+      title: esc(l.name),
+      subtitle: esc([l.venue, `${plural(l.weeks, 'week')}`, l.gameType === 'singles' ? 'Singles' : 'Doubles', `${plural(l.gamesPerMatch, 'game')} per team each week`].filter(Boolean).join(' · ')),
+      actions: `<a class="btn btn-outline" href="#/schedule">${icon('calendar', 16)} Schedule</a><a class="btn btn-primary" href="#/courtside">${icon('target', 16)} ${archived ? 'Results' : 'Courtside'}</a>`,
+    })}
+    ${showChecklist ? renderChecklist(steps) : ''}
+    <section class="hero-card ${archived ? 'hero-card-champion' : ''}">
+      <div class="hero-card-copy">${heroCopy}</div>
       <div class="hero-court" aria-hidden="true">
         <svg viewBox="0 0 300 210" fill="none" stroke="currentColor" stroke-width="1.6">
           <rect x="22" y="18" width="256" height="174" rx="5" stroke-opacity=".5"/>
@@ -1574,12 +1641,12 @@
       ${statCard('users', 'Active teams', String(teams.length), teams.length ? `${rosterReady} roster-ready` : 'Build your first team', '#/teams')}
       ${statCard('user', 'Players', String(players.length), players.length ? `${freeAgents.length} free agent${freeAgents.length === 1 ? '' : 's'} available to sub` : 'Add players to get started', '#/players')}
       ${statCard('target', 'Final results', `${finals.length}/${matches.length}`, matches.length ? (finals.length === matches.length ? 'Every match is final' : `${matches.length - finals.length} still to score`) : 'No matches scheduled yet', '#/courtside')}
-      ${statCard('trophy', 'League leader', leader ? leader.name : '—', leader ? `${plural(leader.points, 'pt')} · ${leader.wins}W–${leader.losses}L${leader.draws ? `–${leader.draws}D` : ''}` : 'Waiting for the first final', '#/standings')}
+      ${statCard('trophy', archived ? 'League champion' : 'League leader', leader ? leader.name : '—', leader ? `${plural(leader.points, 'pt')} · ${leader.wins}W–${leader.losses}L${leader.draws ? `–${leader.draws}D` : ''}${archived ? ' · season ended' : ''}` : (archived ? 'Season ended without final results' : 'Waiting for the first final'), '#/standings')}
     </div>
     <div class="home-grid">
       <section class="panel home-week">
         <div class="section-head">
-          <div><h2>Week ${nextWeek.weekNumber} matchups</h2><p>${esc(fmtDateLong(nextWeek.date))}${l.venue ? ` · ${esc(l.venue)}` : ''}</p></div>
+          <div><h2>${archived ? `Final week ${nextWeek.weekNumber} matchups` : `Week ${nextWeek.weekNumber} matchups`}</h2><p>${esc(fmtDateLong(nextWeek.date))}${l.venue ? ` · ${esc(l.venue)}` : ''}</p></div>
           <a class="link-btn" href="#/schedule?week=${nextWeek.weekNumber}">Full schedule ${icon('arrow-right', 14)}</a>
         </div>
         ${weekMatches.length ? renderRoundGroups(weekMatches) : emptyState('calendar', `Week ${nextWeek.weekNumber} is open`, 'No matches are on the calendar for this league night yet.', weekEmptyCta)}
@@ -1587,7 +1654,7 @@
       <div class="home-side">
         <section class="panel">
           <div class="section-head">
-            <div><h2>Team standings</h2><p>${d.standings.finalsCount ? `From ${plural(d.standings.finalsCount, 'final match', 'final matches')}` : 'Fills in after the first final'}</p></div>
+            <div><h2>${archived ? 'Final standings' : 'Team standings'}</h2><p>${d.standings.finalsCount ? `From ${plural(d.standings.finalsCount, 'final match', 'final matches')}` : 'Fills in after the first final'}</p></div>
             <a class="link-btn" href="#/standings">All standings ${icon('arrow-right', 14)}</a>
           </div>
           ${renderMiniStandings()}
@@ -1641,18 +1708,18 @@
       const isSub = subInSet.has(id);
       const inactive = p.active === false;
       const avail = !inactive && availSet.has(id);
-      const canToggle = S.admin && !inactive && !S.availBusy;
+      const canToggle = canManage() && !inactive && !S.availBusy;
       const inner = `<span class="avail-dot" aria-hidden="true"></span><span class="avail-name">${esc(p.name)}</span>${inactive ? '<span class="avail-tag">Inactive</span>' : isSub ? '<span class="avail-tag">SUB</span>' : ''}<span class="avail-state" aria-hidden="true">${avail ? icon('check', 13) : icon('x', 13)}</span>`;
       const cls = `avail-chip ${avail ? 'is-available' : 'is-out'} ${isSub ? 'is-sub' : ''} ${inactive ? 'is-inactive' : ''}`;
       const title = inactive ? `${p.name} is inactive` : `${p.name} — ${avail ? 'available (tap to mark out)' : 'unavailable (tap to mark available)'}`;
-      return canToggle || (S.admin && inactive)
+      return canToggle || (canManage() && inactive)
         ? `<button type="button" class="${cls}" data-action="toggle-availability" data-week="${wn}" data-player="${esc(id)}" aria-pressed="${avail}" title="${esc(title)}" ${canToggle ? '' : 'disabled'}>${inner}</button>`
         : `<span class="${cls}" title="${esc(title)}">${inner}</span>`;
     }).join('');
     const subLines = subs.map((s) => `<div class="sub-line">
       <span class="sub-out">${esc(playerById(s.outPlayerId).name)}</span>${icon('arrow-right', 13)}<span class="sub-in">${esc(playerById(s.inPlayerId).name)}</span>
       <span class="tag tag-sub">Week sub</span>
-      ${S.admin && !hasFinal ? `<button type="button" class="slot-x" data-action="delete-sub" data-week="${wn}" data-id="${esc(s.id)}" aria-label="Remove substitute ${esc(playerById(s.inPlayerId).name)}" title="Remove substitute">${icon('x', 13)}</button>` : ''}
+      ${canManage() && !hasFinal ? `<button type="button" class="slot-x" data-action="delete-sub" data-week="${wn}" data-id="${esc(s.id)}" aria-label="Remove substitute ${esc(playerById(s.inPlayerId).name)}" title="Remove substitute">${icon('x', 13)}</button>` : ''}
     </div>`).join('');
     return `<article class="week-team-card" style="--tc:${esc(team.color)}">
       <header class="week-team-head">
@@ -1663,7 +1730,7 @@
       ${subLines ? `<div class="sub-lines">${subLines}</div>` : ''}
       <footer class="week-team-foot">
         <span class="muted small">${plural(rosterSize, 'rostered player')}${subs.length ? ` · ${plural(subs.length, 'sub')}` : ''}</span>
-        ${S.admin && !hasFinal && l.maxSubsPerWeek > 0 ? `<button type="button" class="btn btn-sm btn-outline" data-action="open-add-sub" data-week="${wn}" data-team="${esc(team.id)}" ${S.availBusy ? 'disabled' : ''}>${icon('swap', 14)} Add sub</button>` : ''}
+        ${canManage() && !hasFinal && l.maxSubsPerWeek > 0 ? `<button type="button" class="btn btn-sm btn-outline" data-action="open-add-sub" data-week="${wn}" data-team="${esc(team.id)}" ${S.availBusy ? 'disabled' : ''}>${icon('swap', 14)} Add sub</button>` : ''}
       </footer>
     </article>`;
   }
@@ -1695,11 +1762,13 @@
       </a>`;
     }).join('');
 
-    const emptyCta = S.admin
+    const emptyCta = canManage()
       ? (canAuto
         ? `<button type="button" class="btn btn-primary" data-action="schedule-auto-week" data-week="${wn}">${icon('sparkles', 16)} Auto-schedule week ${wn}</button>`
         : `<a class="btn btn-primary" href="#/teams">${icon('users', 16)} Build roster-ready teams</a>`)
-      : `<button type="button" class="btn btn-outline" data-action="open-auth">${icon('unlock', 16)} Organizer sign in</button>`;
+      : isArchived()
+        ? ''
+        : `<button type="button" class="btn btn-outline" data-action="open-auth">${icon('unlock', 16)} Organizer sign in</button>`;
 
     return `${pageHead({
       eyebrow: 'Schedule',
@@ -1714,12 +1783,14 @@
           <h2>${esc(fmtDateLong(w.date))}</h2>
           <p class="week-meta">${l.venue ? `${icon('map-pin', 15)} ${esc(l.venue)} <span class="sep">·</span> ` : ''}${plural(l.courts.length, 'court')} × ${plural(l.timeSlots.length, 'start time')} = ${plural(totalSlots, 'match slot')} each week</p>
         </div>
-        ${S.admin ? `<div class="week-panel-actions">
+        ${canManage() ? `<div class="week-panel-actions">
           <button type="button" class="btn btn-outline" data-action="open-manual-match" data-week="${wn}">${icon('plus', 16)} Add match</button>
           <button type="button" class="btn btn-primary" data-action="schedule-auto-week" data-week="${wn}" ${hasFinal ? 'disabled title="Week has final results — reopen them from a match first"' : ''}>${icon('sparkles', 16)} ${ms.length ? 'Re-run auto-schedule' : 'Auto-schedule week'}</button>
-        </div>` : `<div class="week-panel-actions"><button type="button" class="btn btn-outline" data-action="open-auth">${icon('unlock', 16)} Organizer sign in</button></div>`}
+        </div>` : isArchived()
+          ? ''
+          : `<div class="week-panel-actions"><button type="button" class="btn btn-outline" data-action="open-auth">${icon('unlock', 16)} Organizer sign in</button></div>`}
       </div>
-      ${hasFinal && S.admin ? `<div class="inline-note note-warn">${icon('lock', 16)}<span>Week ${wn} has final results. Reopen those matches before auto-scheduling or changing substitutes.</span></div>` : ''}
+      ${hasFinal && canManage() ? `<div class="inline-note note-warn">${icon('lock', 16)}<span>Week ${wn} has final results. Reopen those matches before auto-scheduling or changing substitutes.</span></div>` : ''}
       <div class="week-stats">
         <div class="week-stat"><span>Matches</span><strong>${ms.length}</strong></div>
         <div class="week-stat"><span>Rounds used</span><strong>${roundsUsed}<small>/${l.timeSlots.length}</small></strong></div>
@@ -1736,16 +1807,16 @@
       </div>
       ${ms.length
         ? renderRoundGroups(ms)
-        : `<div class="panel">${emptyState('calendar', `No matches yet for Week ${wn}`, S.admin ? 'Run the auto-scheduler to pair eligible teams, or add a match by hand.' : 'The organizer has not scheduled matches for this week yet.', emptyCta)}</div>`}
+        : `<div class="panel">${emptyState('calendar', `No matches yet for Week ${wn}`, canManage() ? 'Run the auto-scheduler to pair eligible teams, or add a match by hand.' : 'The organizer has not scheduled matches for this week yet.', emptyCta)}</div>`}
     </section>
     <section class="panel roster-panel">
       <div class="section-head">
-        <div><h2>Availability &amp; substitutes</h2><p>${S.admin ? `Tap a player to mark them available or out for Week ${wn}. A sub covers a rostered player for this week only — the permanent roster does not change.` : `See who is available for Week ${wn} and which free agents are substituting.`}</p></div>
+        <div><h2>Availability &amp; substitutes</h2><p>${canManage() ? `Tap a player to mark them available or out for Week ${wn}. A sub covers a rostered player for this week only — the permanent roster does not change.` : `See who is available for Week ${wn} and which free agents are substituting.`}</p></div>
         <span class="count-chip">${totalAvail}/${totalRoster} players available</span>
       </div>
-      ${!teams.length ? emptyState('users', 'No active teams yet', 'Create teams and fill their rosters to start tracking weekly availability.', S.admin ? `<a class="btn btn-primary" href="#/teams">${icon('plus', 16)} Create a team</a>` : '') : ''}
+      ${!teams.length ? emptyState('users', 'No active teams yet', 'Create teams and fill their rosters to start tracking weekly availability.', canManage() ? `<a class="btn btn-primary" href="#/teams">${icon('plus', 16)} Create a team</a>` : '') : ''}
       ${teams.length && l.maxSubsPerWeek === 0 ? `<div class="inline-note note-info">${icon('info', 16)}<span>Weekly substitutes are turned off for this league (0 allowed per team each week).</span></div>` : ''}
-      ${teams.length && S.admin && hasFinal ? `<div class="inline-note note-warn">${icon('lock', 16)}<span>Substitutes are locked because Week ${wn} already has final results. Availability can still be adjusted.</span></div>` : ''}
+      ${teams.length && canManage() && hasFinal ? `<div class="inline-note note-warn">${icon('lock', 16)}<span>Substitutes are locked because Week ${wn} already has final results. Availability can still be adjusted.</span></div>` : ''}
       <div class="roster-grid">${teams.map((t) => renderWeekTeamCard(t, w, hasFinal)).join('')}</div>
     </section>`;
   }
@@ -1902,12 +1973,12 @@
             <div class="roster-name">${esc(p.name)}${isCaptain ? `<span class="tag tag-captain">${icon('crown', 12)} Captain</span>` : ''}${isInactive ? '<span class="tag tag-muted">Inactive</span>' : ''}</div>
             <div class="roster-meta">${p.dupr != null ? `<span>DUPR ${Number(p.dupr).toFixed(2)}</span>` : '<span>No DUPR</span>'}${p.gender ? `<span>${esc(GENDER_LABELS[p.gender] || p.gender)}</span>` : ''}</div>
           </div>
-          ${S.admin ? `<button type="button" class="icon-btn icon-btn-sm icon-btn-danger" data-action="remove-roster" data-team="${esc(team.id)}" data-player="${esc(id)}" title="Remove from roster" aria-label="Remove ${esc(p.name)} from ${esc(team.name)}">${icon('x', 15)}</button>` : ''}
+          ${canManage() ? `<button type="button" class="icon-btn icon-btn-sm icon-btn-danger" data-action="remove-roster" data-team="${esc(team.id)}" data-player="${esc(id)}" title="Remove from roster" aria-label="Remove ${esc(p.name)} from ${esc(team.name)}">${icon('x', 15)}</button>` : ''}
         </li>`;
       }).join('');
 
       let addBlock = '';
-      if (S.admin) {
+      if (canManage()) {
         if (rosterSize >= l.maxRosterSize) {
           addBlock = `<p class="roster-hint">${icon('info', 14)}<span>Roster is full at ${l.maxRosterSize} players. Raise the maximum in Setup or remove a player first.</span></p>`;
         } else if (freeAgents.length) {
@@ -1934,7 +2005,7 @@
               <span class="tag tag-muted">${rosterSize}/${l.maxRosterSize} players</span>
             </div></div>
           </div>
-          ${S.admin ? `<div class="team-card-tools">
+          ${canManage() ? `<div class="team-card-tools">
             <button type="button" class="btn btn-sm btn-outline" data-action="edit-team" data-id="${esc(team.id)}">${icon('pencil', 14)} Edit</button>
             <button type="button" class="icon-btn icon-btn-sm icon-btn-danger" data-action="delete-team" data-id="${esc(team.id)}" ${linked ? 'disabled' : ''} title="${linked ? `Has ${plural(linked, 'match', 'matches')} — remove or reassign them first` : 'Delete team'}" aria-label="Delete ${esc(team.name)}">${icon('trash', 15)}</button>
           </div>` : ''}
@@ -1950,7 +2021,7 @@
       eyebrow: 'Rosters',
       title: 'Teams &amp; rosters',
       subtitle: 'Teams can carry more than two players. The auto-scheduler rotates everyone in and only schedules teams with enough available players each week.',
-      actions: S.admin && teams.length ? `<button type="button" class="btn btn-primary" data-action="open-new-team">${icon('plus', 16)} New team</button>` : '',
+      actions: canManage() && teams.length ? `<button type="button" class="btn btn-primary" data-action="open-new-team">${icon('plus', 16)} New team</button>` : '',
     })}
     <div class="rules-strip">
       <span class="rule-pill">${icon('users', 15)} Roster ${l.minRosterSize}–${l.maxRosterSize} players per team</span>
@@ -1959,7 +2030,7 @@
       <span class="rule-pill">${icon('target', 15)} ${l.gameType === 'singles' ? '1 player' : '2 players'} per side each game</span>
     </div>
     ${!teams.length
-      ? `<div class="panel">${emptyState('users', 'No teams yet', S.admin ? 'Create your first team, give it a colour, then add free agents from the player pool.' : 'The organizer hasn’t created any teams yet. Check back once rosters are built.', S.admin ? `<button type="button" class="btn btn-primary" data-action="open-new-team">${icon('plus', 16)} Create the first team</button>` : '')}</div>`
+      ? `<div class="panel">${emptyState('users', 'No teams yet', canManage() ? 'Create your first team, give it a colour, then add free agents from the player pool.' : 'The organizer hasn’t created any teams yet. Check back once rosters are built.', canManage() ? `<button type="button" class="btn btn-primary" data-action="open-new-team">${icon('plus', 16)} Create the first team</button>` : '')}</div>`
       : `<div class="teams-summary">
           <span class="count-chip">${plural(teams.length, 'team')} · ${active} active</span>
           <span class="count-chip">${plural(freeAgents.length, 'free agent')} ready to sign</span>
@@ -2015,7 +2086,7 @@
           ${p.phone ? `<span>${icon('phone', 14)} ${esc(p.phone)}</span>` : ''}
           ${p.notes ? `<span class="player-notes">${icon('pencil', 14)} ${esc(p.notes)}</span>` : ''}
         </div>` : ''}
-        ${S.admin ? `<footer class="player-card-actions">
+        ${canManage() ? `<footer class="player-card-actions">
           <button type="button" class="btn btn-sm btn-ghost" data-action="edit-player" data-id="${esc(p.id)}">${icon('pencil', 14)} Edit</button>
           <button type="button" class="btn btn-sm btn-ghost" data-action="toggle-player-active" data-id="${esc(p.id)}">${p.active === false ? 'Reactivate' : 'Deactivate'}</button>
           <button type="button" class="icon-btn icon-btn-sm icon-btn-danger" data-action="delete-player" data-id="${esc(p.id)}" title="${reason ? `Can't delete — ${reason}. Deactivate instead.` : `Delete ${esc(p.name)}`}" aria-label="Delete ${esc(p.name)}">${icon('trash', 15)}</button>
@@ -2023,7 +2094,7 @@
       </article>`;
     }).join('');
     return `<div class="results-head"><span id="players-count" class="muted small">${list.length === all.length ? plural(all.length, 'player') : `${list.length} of ${plural(all.length, 'player')}`}</span>${list.length !== all.length ? `<button type="button" class="link-btn" data-action="clear-player-filters">Clear filters</button>` : ''}</div>
-      ${list.length ? `<div class="players-grid">${cards}</div>` : `<div class="panel">${emptyState('search', all.length ? 'No players match these filters' : 'No players yet', all.length ? 'Try a different name, status or team.' : S.admin ? 'Add players to the pool. You can assign them to teams afterward or leave them as free agents for sub duty.' : 'The organizer hasn’t added players yet.', all.length ? `<button type="button" class="btn btn-outline" data-action="clear-player-filters">Clear filters</button>` : (S.admin ? `<button type="button" class="btn btn-primary" data-action="open-new-player">${icon('user-plus', 16)} Add your first player</button>` : ''))}</div>`}`;
+      ${list.length ? `<div class="players-grid">${cards}</div>` : `<div class="panel">${emptyState('search', all.length ? 'No players match these filters' : 'No players yet', all.length ? 'Try a different name, status or team.' : canManage() ? 'Add players to the pool. You can assign them to teams afterward or leave them as free agents for sub duty.' : 'The organizer hasn’t added players yet.', all.length ? `<button type="button" class="btn btn-outline" data-action="clear-player-filters">Clear filters</button>` : (canManage() ? `<button type="button" class="btn btn-primary" data-action="open-new-player">${icon('user-plus', 16)} Add your first player</button>` : ''))}</div>`}`;
   }
 
   function updatePlayersResults() {
@@ -2044,7 +2115,7 @@
       eyebrow: 'Directory',
       title: 'Players',
       subtitle: 'Everyone in the league pool — rostered players, captains and free agents available as weekly substitutes.',
-      actions: S.admin && players.length ? `<button type="button" class="btn btn-primary" data-action="open-new-player">${icon('user-plus', 16)} Add player</button>` : '',
+      actions: canManage() && players.length ? `<button type="button" class="btn btn-primary" data-action="open-new-player">${icon('user-plus', 16)} Add player</button>` : '',
     })}
     <div class="rules-strip">
       <span class="rule-pill">${icon('user', 15)} ${plural(players.length, 'player')} in the pool</span>
@@ -2071,13 +2142,14 @@
 
   function renderSetup() {
     const l = league();
-    if (!S.admin) {
+    const archived = l.status === 'archived';
+    if (!S.admin || archived) {
       const endDate = addDaysISO(l.startDate, (l.weeks - 1) * 7);
       return `${pageHead({
-        eyebrow: 'League rules',
+        eyebrow: archived ? 'Archived league rules' : 'League rules',
         title: 'Setup',
-        subtitle: 'How this league plays. Only an organizer with the PIN can change these settings.',
-        actions: `<button type="button" class="btn btn-primary" data-action="open-auth">${icon('unlock', 16)} Organizer sign in</button>`,
+        subtitle: archived ? 'This season is archived. Its rules are kept for reference — reopen the season to edit them.' : 'How this league plays. Only an organizer with the PIN can change these settings.',
+        actions: S.admin ? '' : `<button type="button" class="btn btn-primary" data-action="open-auth">${icon('unlock', 16)} Organizer sign in</button>`,
       })}
       <div class="setup-grid">
         ${rulesCard('calendar', 'Season & venue', [
@@ -2100,7 +2172,7 @@
           ['Courts', esc((l.courts || []).join(', ') || '—')],
           ['Start times', esc((l.timeSlots || []).map(fmtTime).join(', ') || '—')],
         ])}
-        <div class="inline-note note-info setup-note span-all">${icon('lock', 16)}<span>Settings are read-only for public viewers. Organizers unlock with the PIN to edit them, and the server blocks changes that would break scheduled matches.</span></div>
+        <div class="inline-note note-info setup-note span-all">${icon('lock', 16)}<span>${archived ? 'The season has ended, so these settings are locked. Use “Reopen season” in the banner above to make changes again.' : 'Settings are read-only for public viewers. Organizers unlock with the PIN to edit them, and the server blocks changes that would break scheduled matches.'}</span></div>
       </div>`;
     }
     ensureWizard();
@@ -2108,6 +2180,85 @@
       eyebrow: 'Organizer setup',
       title: 'League setup',
       subtitle: 'Shape the season, scoring rules and match-night requirements. Nothing changes until you save on the review step.',
+    })}
+    ${renderWizard()}
+    <section class="panel danger-zone end-season-panel">
+      <div class="section-head">
+        <div><h2>${icon('flag', 18)} End the season</h2><p>Close “${esc(l.name)}” and crown the season champion from the final standings. Ended leagues become read-only archives that stay available to revisit, and you can reopen the season later if you need to fix something.</p></div>
+      </div>
+      <div class="end-season-actions">
+        <button type="button" class="btn btn-danger-outline" data-action="end-season" data-id="${esc(l.id)}">${icon('flag', 16)} End season &amp; crown champion</button>
+      </div>
+    </section>`;
+  }
+
+  function renderLeagues() {
+    const all = S.leagues || [];
+    const active = all.filter((lg) => lg.status !== 'archived');
+    const archived = all.filter((lg) => lg.status === 'archived');
+    const card = (lg) => {
+      const current = lg.id === S.leagueId;
+      const ch = lg.champion;
+      const ended = lg.endedAt ? fmtDate(new Date(lg.endedAt).toISOString().slice(0, 10), { year: true }) : '';
+      return `<article class="league-card panel ${current ? 'is-current' : ''} ${lg.status === 'archived' ? 'is-archived' : ''}">
+        <div class="league-card-head">
+          <div class="league-card-title">
+            <p class="eyebrow">${lg.status === 'archived' ? `Ended season${ended ? ` · ${esc(ended)}` : ''}` : 'Active season'}${current ? ' · Viewing' : ''}</p>
+            <h3>${esc(lg.name)}</h3>
+            <p class="muted small">${esc([lg.season, lg.venue, plural(lg.weeks, 'week')].filter(Boolean).join(' · '))}</p>
+          </div>
+          <span class="tag ${lg.status === 'archived' ? 'tag-muted' : 'tag-ok'}">${lg.status === 'archived' ? `${icon('archive', 12)} Archived` : `${icon('dot', 10)} Active`}</span>
+        </div>
+        ${lg.status === 'archived' && ch
+          ? `<div class="league-champion">${icon('trophy', 16)}<span><strong>${esc(ch.name)}</strong> — season champion · ${esc(championRecord(ch))}</span></div>`
+          : lg.status === 'archived'
+            ? '<p class="muted small">Season ended without any finalized matches.</p>'
+            : ''}
+        <div class="league-card-foot">
+          ${current ? `<span class="muted small">You are viewing this league</span>` : `<button type="button" class="btn btn-sm btn-primary" data-action="switch-league" data-id="${esc(lg.id)}">${icon(lg.status === 'archived' ? 'archive' : 'arrow-right', 14)} ${lg.status === 'archived' ? 'Revisit archive' : 'Open league'}</button>`}
+          ${lg.status !== 'archived' && S.admin ? `<button type="button" class="btn btn-sm btn-outline" data-action="end-season" data-id="${esc(lg.id)}">${icon('flag', 14)} End season</button>` : ''}
+        </div>
+      </article>`;
+    };
+    return `${pageHead({
+      eyebrow: 'Leagues',
+      title: 'Leagues & seasons',
+      subtitle: 'Run multiple leagues at the same time. Ending a season crowns its champion and archives it — archived leagues stay available to revisit any time.',
+      actions: `<button type="button" class="btn btn-primary" data-action="new-league">${icon('plus', 16)} New league</button>`,
+    })}
+    <section class="leagues-section">
+      <div class="section-head"><div><h2>Active leagues</h2><p>${active.length ? `${plural(active.length, 'league')} in progress` : 'No active leagues'}</p></div></div>
+      ${active.length
+        ? `<div class="leagues-grid">${active.map(card).join('')}</div>`
+        : `<div class="panel">${emptyState('folders', 'No active leagues', 'Start a new league — the wizard sets up the season, teams and schedule rules.', `<button type="button" class="btn btn-primary" data-action="new-league">${icon('plus', 16)} New league</button>`)}</div>`}
+    </section>
+    <section class="leagues-section">
+      <div class="section-head"><div><h2>Archived leagues</h2><p>${archived.length ? 'Ended seasons kept for the record' : 'Ended seasons will appear here'}</p></div></div>
+      ${archived.length
+        ? `<div class="leagues-grid">${archived.map(card).join('')}</div>`
+        : `<div class="panel"><p class="muted small empty-inline">${icon('archive', 15)} No archived seasons yet. End a season from Setup or the card above to archive it.</p></div>`}
+    </section>`;
+  }
+
+  function renderNewLeague() {
+    if (!S.admin) {
+      return `${pageHead({
+        eyebrow: 'Leagues',
+        title: 'Create a new league',
+        subtitle: 'Only an organizer with the PIN can create a league.',
+        actions: `<a class="btn btn-outline" href="#/leagues">${icon('arrow-left', 16)} All leagues</a>`,
+      })}
+      <div class="panel">${emptyState('lock', 'Organizer access needed', 'Unlock with the organizer PIN to create a new league.', `<button type="button" class="btn btn-primary" data-action="open-auth">${icon('unlock', 16)} Organizer sign in</button>`)}</div>`;
+    }
+    if (!S.wizard || S.wizard.mode !== 'create') S.wizard = { mode: 'create', step: 0, draft: defaultWizardDraft() };
+    const current = league();
+    return `${pageHead({
+      eyebrow: 'Leagues · New',
+      title: 'Create a new league',
+      subtitle: current
+        ? `Start a fresh season with its own players, teams and schedule. “${current.name}” keeps running as-is.`
+        : 'Start a fresh season with its own players, teams and schedule.',
+      actions: `<a class="btn btn-outline" href="#/leagues">${icon('arrow-left', 16)} All leagues</a>`,
     })}
     ${renderWizard()}`;
   }
@@ -2187,7 +2338,9 @@
     const body = buildLeaguePayload(S.wizard.draft);
     clearWizardSubmitBusy(true);
     try {
-      const res = await mutate('/league', { method: 'PUT', body });
+      const res = editing
+        ? await mutate('/league', { method: 'PUT', body })
+        : await mutate('/leagues', { method: 'POST', body });
       S.wizard = null;
       S.scheduleWeek = null;
       toast(res.message || (editing ? 'League settings saved.' : 'League created. Add players and build your teams next.'));
@@ -2337,6 +2490,10 @@
   // ── Action handlers ─────────────────────────────────────────────────────────
 
   function requireAdmin(message) {
+    if (isArchived()) {
+      toast(`${league().name} is archived. Reopen the season before making changes.`, 'info');
+      return false;
+    }
     if (S.admin) return true;
     openAuthModal(message || 'Unlock organizer mode to make changes.');
     return false;
@@ -2361,8 +2518,81 @@
     await loadLeague({ initial: true });
   }
 
+  async function actionSwitchLeague(el) {
+    const id = el.dataset.id;
+    if (!id || id === S.leagueId) return;
+    S.leagueId = id;
+    lsSet('dinkleague_league', id);
+    S.wizard = null; S.scoring = null; S.scheduleWeek = null; S.scoreBanner = null;
+    S.courtsideFilter = 'ready'; S.courtsideWeek = 'all'; S.playerFilter = { q: '', status: 'all', team: 'all' };
+    try {
+      const d = await fetchBootstrap();
+      if (!S.admin && S.pin) { S.pin = ''; ssSet('dinkleague_pin', null); }
+      S.loadError = null;
+      S.booted = true;
+      applyRoute();
+      render();
+      window.scrollTo(0, 0);
+      toast(`Viewing ${league()?.name || 'league'}.`);
+    } catch (err) {
+      toast(err.message || 'Could not open that league.', 'error');
+    }
+  }
+
+  async function actionEndSeason(el) {
+    if (!requireAdmin('Unlock organizer mode to end the season.')) return;
+    const id = el.dataset.id || S.leagueId;
+    const lg = (S.leagues || []).find((x) => x.id === id) || (league()?.id === id ? league() : null);
+    if (!lg) return;
+    const isCurrent = lg.id === S.leagueId;
+    const teams = isCurrent ? (S.data.standings?.teams || []) : [];
+    const leader = teams.find((t) => t.played > 0) || null;
+    const pending = isCurrent ? (S.data.matches || []).filter((m) => m.status !== 'final').length : 0;
+    const parts = [];
+    if (leader) parts.push(`${leader.name} currently leads with ${plural(leader.points, 'pt')} (${leader.wins}W–${leader.losses}L${leader.draws ? `–${leader.draws}D` : ''}) and will be crowned champion if the season ends now.`);
+    else parts.push('No final matches have been recorded, so no champion will be crowned.');
+    if (pending) parts.push(`${plural(pending, 'scheduled match', 'scheduled matches')} ${pending === 1 ? 'is' : 'are'} not final yet and will not count.`);
+    parts.push('The league becomes a read-only archive that you can revisit any time, and you can reopen the season later if you need to.');
+    const ok = await confirmDialog({
+      eyebrow: 'End season',
+      title: `End “${lg.name}”?`,
+      message: parts.join(' '),
+      confirmLabel: 'End season & crown champion',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await mutate(`/leagues/${encodeURIComponent(lg.id)}/end`, { method: 'POST', body: {} });
+      toast(res.message || 'Season ended.');
+      render();
+      window.scrollTo(0, 0);
+    } catch (err) {
+      toast(err.message || 'Could not end the season.', 'error');
+    }
+  }
+
+  async function actionReopenSeason() {
+    if (!S.admin) { openAuthModal('Unlock organizer mode to reopen the season.'); return; }
+    const l = league();
+    if (!l || l.status !== 'archived') return;
+    const ok = await confirmDialog({
+      eyebrow: 'Reopen season',
+      title: `Reopen “${l.name}”?`,
+      message: 'The season becomes active again and its champion is cleared. You can edit scores, rosters and settings again — end the season again when you are done.',
+      confirmLabel: 'Reopen season',
+    });
+    if (!ok) return;
+    try {
+      const res = await mutate(`/leagues/${encodeURIComponent(l.id)}/reopen`, { method: 'POST', body: {} });
+      toast(res.message || 'Season reopened.');
+      render();
+    } catch (err) {
+      toast(err.message || 'Could not reopen the season.', 'error');
+    }
+  }
+
   async function actionToggleAvailability(el) {
-    if (!S.admin || S.availBusy) return;
+    if (!canManage() || S.availBusy) return;
     const wn = Number(el.dataset.week); const pid = el.dataset.player;
     const week = weekByNumber(wn); if (!week || !pid) return;
     const team = (S.data.teams || []).find((t) => effectiveRosterIds(t, week).includes(pid));
@@ -2573,6 +2803,11 @@
       case 'confirm-no': dismissModal(); break;
       case 'refresh-data': await actionRefreshData(); break;
 
+      case 'new-league': location.hash = '#/new-league'; break;
+      case 'switch-league': await actionSwitchLeague(el); break;
+      case 'end-season': await actionEndSeason(el); break;
+      case 'reopen-season': await actionReopenSeason(); break;
+
       case 'wizard-step': wizardJump(Number(el.dataset.step)); break;
       case 'wizard-quick-points': wizardQuickPoints(el.dataset.value); break;
       case 'wizard-remove-court':
@@ -2749,6 +2984,10 @@
     const next = parseHash();
     const prev = S.route;
     if (next.name !== 'setup' && S.wizard?.mode === 'setup') S.wizard = null;
+    if (league() && next.name !== 'new-league' && S.wizard?.mode === 'create') S.wizard = null;
+    if (league() && next.name === 'new-league' && S.admin && (!S.wizard || S.wizard.mode !== 'create')) {
+      S.wizard = { mode: 'create', step: 0, draft: defaultWizardDraft() };
+    }
     S.route = next;
     if (next.name === 'schedule') {
       const w = next.query.get('week');
