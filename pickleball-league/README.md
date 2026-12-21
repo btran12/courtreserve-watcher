@@ -62,7 +62,7 @@ only Node built-ins; the AWS SDK is provided by the Lambda runtime once deployed
 
 ```bash
 cd pickleball-league
-npm run dev            # http://localhost:8790, organizer PIN 2468
+npm run dev            # http://localhost:8790
 # or from the repository root:
 npm run league
 ```
@@ -75,7 +75,7 @@ the PIN, and the setup wizard appears.
 | --- | --- | --- |
 | `PORT` | `8790` | Local HTTP port |
 | `HOST` | `127.0.0.1` | Bind address |
-| `ADMIN_PIN` | `2468` | Organizer PIN for local dev |
+| `ADMIN_PIN` | — | Organizer PIN for local dev. When unset, the server reads `.deploy/admin-pin` (if present), otherwise generates a random PIN and prints it on startup |
 | `LEAGUE_DATA` | `.data/league.json` | JSON file used as the local store |
 
 `web/config.js` keeps `apiBase: "/api"` for local dev and also carries `remoteApiBase`, the deployed

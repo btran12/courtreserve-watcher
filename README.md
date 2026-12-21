@@ -153,6 +153,7 @@ button, by tapping them, or with a left/right swipe.
 [`pickleball-league/`](pickleball-league/README.md) is a separate, self-contained pickleball league
 manager (setup wizard, players and teams of any size, weekly availability and substitutions,
 rematch-aware auto-scheduling, mobile courtside scoring with lineups, and team + player standings).
-It runs locally with `npm run league` (<http://localhost:8790>, PIN `2468`) and deploys to AWS with
+It runs locally with `npm run league` (http://localhost:8790; set `ADMIN_PIN` or read the startup log
+for the organizer PIN) and deploys to AWS with
 `npm run league:deploy` (Lambda Function URL + DynamoDB + S3/CloudFront). Details, API and rules:
 [`pickleball-league/README.md`](pickleball-league/README.md).

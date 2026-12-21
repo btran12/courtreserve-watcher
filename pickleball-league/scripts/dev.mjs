@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Local DinkLeague dev server: serves ./web and /api/* using the same API code and a JSON file store.
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
+import { randomInt } from 'node:crypto';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../lambda/app.mjs';
@@ -11,7 +13,19 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const WEB_DIR = resolve(ROOT, 'web');
 const PORT = Number(process.env.PORT) || 8790;
 const HOST = process.env.HOST || '127.0.0.1';
-const ADMIN_PIN = process.env.ADMIN_PIN || '2468';
+const PIN_FILE = join(ROOT, '.deploy', 'admin-pin');
+
+function resolveAdminPin() {
+  const fromEnv = String(process.env.ADMIN_PIN || '').trim();
+  if (fromEnv) return { pin: fromEnv, source: 'ADMIN_PIN env var' };
+  try {
+    const saved = readFileSync(PIN_FILE, 'utf8').trim();
+    if (saved) return { pin: saved, source: '.deploy/admin-pin' };
+  } catch { /* no saved PIN yet */ }
+  return { pin: String(randomInt(100000, 1000000)), source: 'generated for this run' };
+}
+
+const { pin: ADMIN_PIN, source: ADMIN_PIN_SOURCE } = resolveAdminPin();
 const DATA_FILE = process.env.LEAGUE_DATA || join(ROOT, '.data', 'league.json');
 const MAX_BODY = 600 * 1024;
 
@@ -109,7 +123,7 @@ server.listen(PORT, HOST, () => {
   console.log('');
   console.log('  DinkLeague is running');
   console.log(`  → http://localhost:${PORT}`);
-  console.log(`  Organizer PIN: ${ADMIN_PIN}`);
+  console.log(`  Organizer PIN: ${ADMIN_PIN} (${ADMIN_PIN_SOURCE})`);
   console.log(`  Data file: ${DATA_FILE}`);
   console.log('');
 });
