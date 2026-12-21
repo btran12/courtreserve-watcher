@@ -961,7 +961,7 @@
     S.scoring = null;
     if (!league()) { document.title = 'DinkLeague · Pickleball league HQ'; app.innerHTML = renderOnboarding(); return; }
     const views = { home: renderHome, schedule: renderSchedule, courtside: renderCourtside, standings: renderStandings, teams: renderTeams, players: renderPlayers, setup: renderSetup };
-    const names = { home: 'Home', schedule: 'Schedule', courtside: 'Courtside', standings: 'Standings', teams: 'Teams & rosters', players: 'Players', setup: 'Setup' };
+    const names = { home: 'Home', schedule: 'Schedule', courtside: 'Courtside', standings: 'Standings', teams: 'Teams', players: 'Players', setup: 'Setup' };
     document.title = `${names[S.route.name] || 'Home'} · ${league().name} · DinkLeague`;
     app.innerHTML = renderShell((views[S.route.name] || renderHome)());
   }
