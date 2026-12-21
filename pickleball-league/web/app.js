@@ -1357,21 +1357,19 @@
         <span class="game-tab-mark" aria-hidden="true">${valid ? icon('check', 13) : ''}</span>
       </button>`;
     }).join('');
-    const pairLabel = (ids) => {
-      const names = (ids || []).map((id) => playerById(id)?.name).filter(Boolean);
-      if (!names.length) return 'TBD';
-      const slots = names.slice(0, l.playersPerGame);
-      while (slots.length < l.playersPerGame) slots.push('TBD');
-      return slots.map(esc).join(' & ');
+    const pairNames = (ids) => {
+      const names = (ids || []).map((id) => playerById(id)?.name).filter(Boolean).slice(0, l.playersPerGame);
+      if (!names.length) return ['TBD'];
+      while (names.length < l.playersPerGame) names.push('TBD');
+      return names.map(esc);
     };
+    const summarySide = (ids, side) => `<span class="ms-side ms-${side}">${pairNames(ids).map((name) => `<span>${name}</span>`).join('')}</span>`;
     const summaryRows = sc.games.map((gg, i) => {
       const valid = isGameValid(gg); const hw = gg.homeScore > gg.awayScore;
       const state = valid ? `${hw ? homeTeam.name : awayTeam.name} won` : (gg.homeScore === 0 && gg.awayScore === 0 ? 'Not scored' : 'In progress');
       return `<button type="button" class="match-summary-row ${i === activeIdx ? 'is-active' : ''}" data-action="game-tab" data-index="${i}">
-        <span class="ms-game">Game ${i + 1}</span>
-        <span class="ms-score">${gg.homeScore}–${gg.awayScore}</span>
-        <span class="ms-players">${pairLabel(gg.homePlayers)} vs ${pairLabel(gg.awayPlayers)}</span>
-        <span class="ms-state ${valid ? 'is-valid' : ''}">${esc(state)}</span>
+        <span class="ms-meta"><span class="ms-game">Game ${i + 1}</span><span class="ms-state ${valid ? 'is-valid' : ''}">${esc(state)}</span></span>
+        <span class="ms-matchup">${summarySide(gg.homePlayers, 'home')}<span class="ms-score">${gg.homeScore}–${gg.awayScore}</span>${summarySide(gg.awayPlayers, 'away')}</span>
       </button>`;
     }).join('');
     const footStatus = sc.saving

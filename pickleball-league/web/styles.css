@@ -775,14 +775,18 @@ fieldset.field > small { font-weight: 500; color: var(--muted); font-size: 11.5p
 .match-summary-card .section-head h2 { font-size: 17px; }
 .match-summary-card .section-head p { margin-top: 2px; }
 .match-summary-list { display: flex; flex-direction: column; gap: 4px; }
-.match-summary-row { display: grid; grid-template-columns: 66px 50px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 10px; border: 1px solid transparent; background: #FAF9F4; text-align: left; font-size: 12.75px; color: var(--ink); cursor: pointer; }
+.match-summary-row { display: flex; flex-direction: column; gap: 7px; padding: 9px 12px 10px; border-radius: 10px; border: 1px solid transparent; background: #FAF9F4; text-align: left; font-size: 12.75px; color: var(--ink); cursor: pointer; }
 .match-summary-row:hover { background: #F1F4EC; }
 .match-summary-row.is-active { border-color: var(--pine); background: #F5F9EF; }
-.ms-game { font-weight: 700; }
-.ms-score { font-family: var(--font-display); font-weight: 800; font-size: 15px; color: var(--pine); letter-spacing: -0.01em; }
-.ms-players { min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
-.ms-state { color: var(--muted); font-size: 12.25px; text-align: right; white-space: nowrap; }
+.ms-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ms-game { font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.ms-state { color: var(--muted); font-size: 11.5px; text-align: right; white-space: nowrap; }
 .ms-state.is-valid { color: var(--ok); font-weight: 600; }
+.ms-matchup { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; }
+.ms-side { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13.5px; font-weight: 600; line-height: 1.3; color: #1D3465; overflow-wrap: anywhere; }
+.ms-home { align-items: flex-start; text-align: left; }
+.ms-away { align-items: flex-end; text-align: right; }
+.ms-score { padding: 4px 10px; border-radius: 8px; background: #FDECEA; color: #B3261E; font-family: var(--font-display); font-weight: 800; font-size: 15px; letter-spacing: -0.01em; line-height: 1.2; white-space: nowrap; }
 .score-wrap .score-error { margin-top: 0; }
 .score-foot { position: sticky; bottom: 0; z-index: 20; padding: 9px 18px calc(9px + env(safe-area-inset-bottom)); background: rgba(251, 250, 245, .94); backdrop-filter: blur(10px); border-top: 1px solid #E0E2D6; }
 .score-foot-inner { max-width: 1020px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -963,8 +967,8 @@ fieldset.field > small { font-weight: 500; color: var(--muted); font-size: 11.5p
   .score-foot { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
   .game-result-line { font-size: 12.25px; padding: 8px 10px; }
   .score-wrap .inline-note { font-size: 12.5px; flex-wrap: wrap; }
-  .match-summary-row { grid-template-columns: 58px 46px minmax(0, 1fr); padding: 7px 8px; row-gap: 2px; }
-  .match-summary-row .ms-state { grid-column: 1 / -1; text-align: left; white-space: normal; }
+  .match-summary-row { padding: 8px 10px 9px; }
+  .ms-side { font-size: 12.75px; }
   .final-actions .btn { flex: 1 1 44%; }
   .final-verdict { font-size: 12.5px; }
   .toolbar { padding: 9px; }
