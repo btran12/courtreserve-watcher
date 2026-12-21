@@ -656,22 +656,22 @@ fieldset.field > small { font-weight: 500; color: var(--muted); font-size: 11.5p
 .select-field select { min-height: 40px; padding: 8px 10px; border: 1px solid #D5D8CB; border-radius: 11px; background: #fff; font-size: 13.25px; font-weight: 500; color: var(--ink); max-width: 100%; }
 .select-field select:focus { outline: none; border-color: var(--teal); box-shadow: 0 0 0 3px rgba(14, 122, 107, .15); }
 .results-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 9px; }
-.players-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 13px; align-items: start; }
-.player-card { display: flex; flex-direction: row; gap: 12px; padding: 12px 16px; border-radius: 18px; background: #F7F6F0; border: 1px solid #E7E4D8; box-shadow: var(--shadow-sm); }
+.players-grid { display: grid; grid-template-columns: 1fr; gap: 9px; align-items: start; }
+.player-card { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 16px; border-radius: 14px; background: #F7F6F0; border: 1px solid #E7E4D8; box-shadow: var(--shadow-sm); }
 .player-card.is-inactive { opacity: .72; }
-.player-card-head { display: flex; align-items: center; gap: 9px; }
-.player-card-title { min-width: 0; }
+.player-card-head { display: flex; align-items: center; gap: 9px; flex: 1 1 220px; min-width: 0; }
+.player-card-title { min-width: 0; flex: 1; }
 .player-card-title strong { display: block; font-size: 15px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .player-card-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.player-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; }
+.player-facts { display: grid; grid-template-columns: repeat(3, minmax(64px, 1fr)); gap: 6px; margin: 0; flex: 0 1 300px; }
 .player-facts > div { padding: 6px 8px; border-radius: 10px; background: #FAF9F4; border: 1px solid #F0EEE4; min-width: 0; }
 .player-facts dt { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .player-facts dd { margin: 1px 0 0; font-size: 13px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.player-contact { display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; border-radius: 10px; background: #F6F9F3; border: 1px solid #E3ECDE; font-size: 12.25px; color: #4B5F56; }
+.player-contact { display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; border-radius: 10px; background: #F6F9F3; border: 1px solid #E3ECDE; font-size: 12.25px; color: #4B5F56; flex: 1 1 200px; min-width: 0; }
 .player-contact span { display: flex; align-items: flex-start; gap: 6px; overflow-wrap: anywhere; }
 .player-contact .ico { margin-top: 2px; color: #70857B; }
-.player-card-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: auto; padding-top: 8px; border-top: 1px solid #F3F1E9; }
-.player-card-actions .icon-btn-danger { margin-left: auto; }
+.player-card-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; flex: 0 0 auto; margin-left: auto; }
+.player-card-actions .icon-btn-danger { margin-left: 0; }
 
 /* ── Setup (read-only & edit) ──────────────────────────────────────────────── */
 
@@ -893,7 +893,11 @@ fieldset.field > small { font-weight: 500; color: var(--muted); font-size: 11.5p
   .week-panel { padding: 16px; }
   .roster-grid { grid-template-columns: 1fr; }
   .checklist { grid-template-columns: 1fr; }
-  .teams-grid, .players-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .teams-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .player-card { flex-direction: column; align-items: stretch; gap: 12px; padding: 12px 16px; border-radius: 18px; }
+  .player-card-head, .player-facts, .player-contact { flex: none; }
+  .player-card-actions { margin-left: 0; margin-top: auto; padding-top: 8px; border-top: 1px solid #F3F1E9; }
+  .player-card-actions .icon-btn-danger { margin-left: auto; }
   .setup-grid { grid-template-columns: 1fr; }
   .final-scoreline { gap: 8px; }
   .final-team { flex-direction: column; text-align: center; gap: 6px; }
@@ -977,7 +981,7 @@ fieldset.field > small { font-weight: 500; color: var(--muted); font-size: 11.5p
   .select-field select { width: 100%; }
   .stat-value { font-size: 25px; }
   .stat-value.is-text { font-size: 18px; }
-  .teams-grid, .players-grid { grid-template-columns: 1fr; }
+  .teams-grid { grid-template-columns: 1fr; }
   .team-card-head { flex-wrap: wrap; }
   .section-head h2 { font-size: 17.5px; }
   .filter-bar { align-items: flex-start; }
