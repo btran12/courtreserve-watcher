@@ -145,9 +145,11 @@ test('end-to-end league API: setup, rosters, subs, auto-schedule, scoring and st
   let w1Matches = state.matches.filter((m) => m.weekNumber === 1);
   assert.equal(w1Matches.length, 2);
   assert.deepEqual(w1Matches.map((m) => `${m.time} ${m.court}`).sort(), ['18:00 Court 1', '18:00 Court 2'].sort());
+  assert.ok(w1Matches.every((m) => m.round === 1), 'both week 1 matches are in Round 1');
   const w1Teams = w1Matches.flatMap((m) => [m.homeTeamId, m.awayTeamId]);
   assert.equal(new Set(w1Teams).size, 4);
   assert.equal(state.weeks[0].scheduleSummary.matchCount, 2);
+  assert.equal(state.weeks[0].scheduleSummary.roundsUsed, 1);
   assert.equal(state.weeks[0].scheduleSummary.ineligible.length, 0);
 
   // Re-running replaces scheduled matches (still 2, no duplicates).
@@ -326,6 +328,7 @@ test('end-to-end league API: setup, rosters, subs, auto-schedule, scoring and st
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const manualMatch = r.body.state.matches.find((m) => m.weekNumber === 3 && m.id !== scheduledW3.id);
   assert.ok(manualMatch);
+  assert.equal(manualMatch.round, manualMatch.time === '18:00' ? 1 : 2, 'manual match gets the round for its start time');
   r = await api('POST', '/weeks/3/matches', { body: { homeTeamId: byeTeam.id, awayTeamId: teams[2].id, court: manualMatch.court, time: manualMatch.time } });
   assert.equal(r.status, 409);
   r = await api('DELETE', `/matches/${manualMatch.id}`);

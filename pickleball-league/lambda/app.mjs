@@ -498,6 +498,7 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     const puts = [];
     const deletes = [];
     let totalMatches = 0;
+    let totalRounds = 0;
 
     for (const n of numbers) {
       const week = weekByNumber.get(n);
@@ -510,7 +511,7 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
       for (const p of planned) {
         const id = randomUUID();
         puts.push({
-          type: 'match', sk: skFor.match(n, id), id, weekNumber: n, court: p.court, time: p.time,
+          type: 'match', sk: skFor.match(n, id), id, weekNumber: n, round: p.round, court: p.court, time: p.time,
           homeTeamId: p.homeTeamId, awayTeamId: p.awayTeamId, status: 'scheduled', games: [],
           createdAt: ts, updatedAt: ts, finalizedAt: null,
         });
@@ -518,14 +519,16 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
       }
       puts.push({ ...week, scheduleSummary: summary, updatedAt: ts });
       totalMatches += planned.length;
+      totalRounds += summary.roundsUsed;
     }
 
     const label = numbers.length === 1 ? `Week ${numbers[0]}` : `${numbers.length} weeks`;
-    addActivityToPuts(league, 'schedule', `Auto-scheduled ${label} · ${totalMatches} match${totalMatches === 1 ? '' : 'es'}`, ts, puts);
+    const across = totalRounds ? ` across ${totalRounds} round${totalRounds === 1 ? '' : 's'}` : '';
+    addActivityToPuts(league, 'schedule', `Auto-scheduled ${label} · ${totalMatches} match${totalMatches === 1 ? '' : 'es'}${across}`, ts, puts);
     await store.batch(puts, deletes);
     const msg = numbers.length === 1
-      ? `Week ${numbers[0]} auto-scheduled: ${totalMatches} match${totalMatches === 1 ? '' : 'es'}.`
-      : `Auto-scheduled ${numbers.length} weeks with ${totalMatches} match${totalMatches === 1 ? '' : 'es'}.`;
+      ? `Week ${numbers[0]} auto-scheduled: ${totalMatches} match${totalMatches === 1 ? '' : 'es'}${across}.`
+      : `Auto-scheduled ${numbers.length} weeks with ${totalMatches} match${totalMatches === 1 ? '' : 'es'}${across}.`;
     return statePayload(msg, { scheduledWeeks: numbers });
   }
 
@@ -559,9 +562,10 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     }
     const ts = clock();
     const id = randomUUID();
+    const sortedTimes = [...league.timeSlots].sort();
     const item = {
       type: 'match', sk: skFor.match(week.weekNumber, id), id, weekNumber: week.weekNumber,
-      court, time, homeTeamId, awayTeamId, status: 'scheduled', games: [],
+      round: sortedTimes.indexOf(time) + 1, court, time, homeTeamId, awayTeamId, status: 'scheduled', games: [],
       createdAt: ts, updatedAt: ts, finalizedAt: null,
     };
     const puts = [item];
@@ -595,7 +599,7 @@ export function createApp({ store, adminPin, now = () => Date.now() }) {
     if (!home || !away) throw new ApiError(409, 'One of the teams for this match no longer exists.');
     const games = sanitizeGamesInput(body.games);
     if (games.length > league.gamesPerMatch) {
-      throw new ApiError(400, `This league plays ${league.gamesPerMatch} game${league.gamesPerMatch > 1 ? 's' : ''} per match.`);
+      throw new ApiError(400, `This league plays ${league.gamesPerMatch} game${league.gamesPerMatch > 1 ? 's' : ''} per team each week.`);
     }
     // Lineups must always come from the two weekly rosters. Drafts may be partial.
     assertPlayerPoolIntegrity({

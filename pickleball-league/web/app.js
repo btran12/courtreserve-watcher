@@ -2,7 +2,16 @@
 (() => {
   'use strict';
 
-  const API_BASE = ((window.LEAGUE_CONFIG && window.LEAGUE_CONFIG.apiBase) || '/api').replace(/\/+$/, '');
+  function resolveApiBase() {
+    const cfg = window.LEAGUE_CONFIG || {};
+    const apiBase = String(cfg.apiBase || '/api').replace(/\/+$/, '');
+    const remote = String(cfg.remoteApiBase || '').replace(/\/+$/, '');
+    const localHost = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname);
+    // Static hosts (GitHub Pages) have no same-origin API — call the deployed service instead.
+    if (remote && apiBase.startsWith('/') && !localHost) return remote;
+    return apiBase;
+  }
+  const API_BASE = resolveApiBase();
   const TEAM_COLORS = ['#0E7A6B', '#2563EB', '#E4572E', '#8B5CF6', '#D97706', '#DB2777', '#0891B2', '#4D7C0F', '#475569', '#B91C1C'];
   const GENDER_LABELS = { '': '', M: 'Man', F: 'Woman', X: 'Other' };
   const STEP_LABELS = ['League basics', 'Format & scoring', 'Rosters & schedule', 'Review'];
@@ -479,7 +488,7 @@
       const existing = matchesForWeek(week.weekNumber);
       const busyIds = new Set(existing.flatMap((x) => [x.homeTeamId, x.awayTeamId]));
       const teamOpts = teams.map((t) => `<option value="${esc(t.id)}" ${busyIds.has(t.id) ? 'disabled' : ''}>${esc(t.name)}${busyIds.has(t.id) ? ' · already plays' : ''}</option>`).join('');
-      const timeOpts = [...l.timeSlots].sort().map((t) => `<option value="${esc(t)}">${fmtTime(t)}</option>`).join('');
+      const timeOpts = [...l.timeSlots].sort().map((t, i) => `<option value="${esc(t)}">Round ${i + 1} · ${esc(fmtTime(t))}</option>`).join('');
       const courtOpts = l.courts.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
       const freeTeams = teams.filter((t) => !busyIds.has(t.id)).length;
       html = modalShell({
@@ -572,7 +581,7 @@
       if (!Number.isInteger(Number(d.weeks)) || Number(d.weeks) < 1 || Number(d.weeks) > 30) return 'Number of weeks must be a whole number from 1 to 30.';
     }
     if (step === 1) {
-      if (!Number.isInteger(Number(d.gamesPerMatch)) || Number(d.gamesPerMatch) < 1 || Number(d.gamesPerMatch) > 7) return 'Games per match must be between 1 and 7.';
+      if (!Number.isInteger(Number(d.gamesPerMatch)) || Number(d.gamesPerMatch) < 1 || Number(d.gamesPerMatch) > 15) return 'Games per team each week must be between 1 and 15.';
       if (!Number.isInteger(Number(d.pointsToWin)) || Number(d.pointsToWin) < 5 || Number(d.pointsToWin) > 99) return 'Points to win must be a whole number from 5 to 99.';
       if (![1, 2, 3, 4, 5].includes(Number(d.winBy))) return 'Win by must be between 1 and 5.';
       for (const [key, label] of [['winPoints', 'Win points'], ['drawPoints', 'Draw points'], ['lossPoints', 'Loss points']]) {
@@ -625,7 +634,7 @@
       <div class="wizard-preview" id="wizard-preview">${icon('calendar', 16)}<span>${esc(wizardPreviewText(d))}</span></div>`;
     } else if (step === 1) {
       const pointOptions = [11, 15, 21].map((n) => `<button type="button" class="quick-pill ${Number(d.pointsToWin) === n ? 'is-active' : ''}" data-action="wizard-quick-points" data-value="${n}">${n}</button>`).join('');
-      const gamesOpts = Array.from({ length: 7 }, (_, i) => i + 1).map((n) => `<option value="${n}" ${Number(d.gamesPerMatch) === n ? 'selected' : ''}>${plural(n, 'game')} per match</option>`).join('');
+      const gamesOpts = Array.from({ length: 15 }, (_, i) => i + 1).map((n) => `<option value="${n}" ${Number(d.gamesPerMatch) === n ? 'selected' : ''}>${plural(n, 'game')} each week</option>`).join('');
       const winByOptions = [1, 2].map((n) => `<label class="segment-opt"><input type="radio" name="winBy" data-wizard-field="winBy" value="${n}" ${Number(d.winBy) === n ? 'checked' : ''}><span>Win by ${n}</span></label>`).join('');
       body = `<div class="form-grid">
         <fieldset class="field span-2"><legend>Game type</legend>
@@ -634,7 +643,7 @@
             <label class="choice-card ${d.gameType === 'singles' ? 'is-selected' : ''}"><input type="radio" name="gameType" data-wizard-field="gameType" value="singles" ${d.gameType === 'singles' ? 'checked' : ''}><span class="choice-icon">${icon('user', 22)}</span><span><strong>Singles</strong><small>1 player per side, ladders and singles play</small></span></label>
           </div>
         </fieldset>
-        <label class="field"><span>Games per match</span><select data-wizard-field="gamesPerMatch" data-kind="int">${gamesOpts}</select><small>Each game has its own lineup and score.</small></label>
+        <label class="field"><span>Games per team each week</span><select data-wizard-field="gamesPerMatch" data-kind="int">${gamesOpts}</select><small>Your team plays one match each week; this is how many games are in that match (each game has its own lineup and score).</small></label>
         <fieldset class="field"><legend>Win by</legend><div class="segment">${winByOptions}</div><small>Typical pickleball games are won by 2.</small></fieldset>
         <label class="field"><span>Points to win a game</span><div class="input-with-pills"><input type="number" data-wizard-field="pointsToWin" data-kind="int" min="5" max="99" step="1" value="${esc(d.pointsToWin)}"><div class="quick-pills">${pointOptions}</div></div><small>Use the quick picks or enter a custom target.</small></label>
         <fieldset class="field"><legend>Scoring style</legend>
@@ -679,7 +688,7 @@
         <section class="review-card"><div class="review-head"><h3>League basics</h3><button type="button" class="link-btn" data-action="wizard-step" data-step="0">Edit</button></div>
           <dl class="review-dl"><div><dt>Name</dt><dd>${esc(d.name)}</dd></div><div><dt>Season</dt><dd>${esc(d.season || '—')}</dd></div><div><dt>Venue</dt><dd>${esc(d.venue || '—')}</dd></div><div><dt>Season dates</dt><dd>${fmtDate(d.startDate, { weekday: true, year: true })} → ${fmtDate(endDate, { weekday: true, year: true })} · ${plural(Number(d.weeks), 'week')}</dd></div></dl></section>
         <section class="review-card"><div class="review-head"><h3>Format & scoring</h3><button type="button" class="link-btn" data-action="wizard-step" data-step="1">Edit</button></div>
-          <dl class="review-dl"><div><dt>Game format</dt><dd>${d.gameType === 'singles' ? 'Singles' : 'Doubles'} · ${plural(Number(d.gamesPerMatch), 'game')} per match</dd></div><div><dt>Scoring</dt><dd>${Number(d.pointsToWin)} points, win by ${d.winBy} · ${d.scoringType === 'rally' ? 'Rally' : 'Side-out'} scoring</dd></div><div><dt>Team points</dt><dd>Win ${d.winPoints} · Draw ${d.drawPoints} · Loss ${d.lossPoints}</dd></div></dl></section>
+          <dl class="review-dl"><div><dt>Game format</dt><dd>${d.gameType === 'singles' ? 'Singles' : 'Doubles'} · ${plural(Number(d.gamesPerMatch), 'game')} per team each week</dd></div><div><dt>Scoring</dt><dd>${Number(d.pointsToWin)} points, win by ${d.winBy} · ${d.scoringType === 'rally' ? 'Rally' : 'Side-out'} scoring</dd></div><div><dt>Team points</dt><dd>Win ${d.winPoints} · Draw ${d.drawPoints} · Loss ${d.lossPoints}</dd></div></dl></section>
         <section class="review-card"><div class="review-head"><h3>Rosters & schedule</h3><button type="button" class="link-btn" data-action="wizard-step" data-step="2">Edit</button></div>
           <dl class="review-dl"><div><dt>Roster size</dt><dd>${d.minRosterSize}–${d.maxRosterSize} players per team</dd></div><div><dt>Match readiness</dt><dd>At least ${d.minAvailablePerTeam} available per team · up to ${plural(Number(d.maxSubsPerWeek), 'sub')} per team each week</dd></div><div><dt>Courts</dt><dd>${esc((d.courts || []).join(', ') || '—')}</dd></div><div><dt>Start times</dt><dd>${esc((d.timeSlots || []).map(fmtTime).join(', ') || '—')}</dd></div></dl></section>
       </div>
@@ -798,6 +807,56 @@
       <div class="stat-value ${String(value).length > 9 ? 'is-text' : ''}">${esc(value)}</div>
       <p class="stat-sub">${esc(sub)}</p>
     </a>`;
+  }
+
+  function matchRoundNumber(m) {
+    const l = league();
+    const slots = [...(l?.timeSlots || [])].sort();
+    const idx = slots.indexOf(m.time);
+    if (idx >= 0) return idx + 1;
+    const stored = Number(m.round);
+    return Number.isInteger(stored) && stored > 0 ? stored : 1;
+  }
+
+  function groupMatchesByRound(matches) {
+    const l = league();
+    const slots = [...(l?.timeSlots || [])].sort();
+    const courts = l?.courts || [];
+    const courtRank = (court) => { const i = courts.indexOf(court); return i < 0 ? 999 : i; };
+    const timeRank = (time) => { const i = slots.indexOf(time); return i < 0 ? 999 : i; };
+    const groups = new Map();
+    for (const m of matches || []) {
+      const round = matchRoundNumber(m);
+      if (!groups.has(round)) groups.set(round, { round, time: m.time, matches: [] });
+      groups.get(round).matches.push(m);
+    }
+    return [...groups.values()]
+      .sort((a, b) => timeRank(a.time) - timeRank(b.time) || a.round - b.round)
+      .map((g) => ({
+        ...g,
+        matches: g.matches.slice().sort((a, b) => courtRank(a.court) - courtRank(b.court) || String(a.court).localeCompare(String(b.court))),
+      }));
+  }
+
+  function renderRoundGroups(matches, label = 'Rounds') {
+    const groups = groupMatchesByRound(matches);
+    if (!groups.length) return '';
+    return `<div class="round-list" aria-label="${esc(label)}">${groups.map((g) => {
+      const finals = g.matches.filter((m) => m.status === 'final').length;
+      const allFinal = finals === g.matches.length;
+      const courts = g.matches.map((m) => m.court).join(', ');
+      return `<section class="round-block" aria-label="Round ${g.round} · ${esc(fmtTime(g.time))}">
+        <header class="round-head">
+          <div class="round-title">
+            <span class="round-badge">Round ${g.round}</span>
+            <span class="round-time">${icon('clock', 14)} ${esc(fmtTime(g.time))}</span>
+            <span class="round-courts">${icon('map-pin', 14)} ${esc(plural(g.matches.length, 'match', 'matches'))} · ${esc(courts)}</span>
+          </div>
+          <span class="round-progress ${allFinal ? 'is-done' : ''}">${allFinal ? `${icon('check', 12)} All final` : `${finals}/${g.matches.length} final`}</span>
+        </header>
+        <div class="match-list">${g.matches.map(matchCard).join('')}</div>
+      </section>`;
+    }).join('')}</div>`;
   }
 
   function matchCard(m) {
@@ -1147,7 +1206,7 @@
       ? `The match is level ${sum.home}–${sum.away} on games and counts as a draw.`
       : `${sum.winner === 'home' ? homeTeam.name : awayTeam.name} wins ${Math.max(sum.home, sum.away)}–${Math.min(sum.home, sum.away)} on games.`;
     const ok = await confirmDialog({
-      eyebrow: `Week ${match.weekNumber} · ${match.court} · ${fmtTime(match.time)}`,
+      eyebrow: `Week ${match.weekNumber} · Round ${matchRoundNumber(match)} · ${match.court} · ${fmtTime(match.time)}`,
       title: 'Finalize this match?',
       message: `${verdict} Team and player standings update immediately. If a correction is needed later, an organizer can reopen the match.`,
       confirmLabel: 'Finalize match',
@@ -1186,7 +1245,7 @@
     return `<header class="score-topbar">
       <a class="score-back" href="#/schedule?week=${match.weekNumber}" aria-label="Back to Week ${match.weekNumber} schedule">${icon('arrow-left', 20)}</a>
       <div class="score-title">
-        <p class="eyebrow">Week ${match.weekNumber} · ${esc(fmtDate(date, { weekday: true }))} · ${esc(fmtTime(match.time))} · ${esc(match.court)}</p>
+        <p class="eyebrow">Week ${match.weekNumber} · Round ${matchRoundNumber(match)} · ${esc(fmtDate(date, { weekday: true }))} · ${esc(fmtTime(match.time))} · ${esc(match.court)}</p>
         <h1>${esc(homeTeam.name)} <span class="score-vs">vs</span> ${esc(awayTeam.name)}</h1>
       </div>
       <div class="score-top-actions">${statusPill(match.status)}${adminChip()}</div>
@@ -1298,11 +1357,21 @@
         <span class="game-tab-mark" aria-hidden="true">${valid ? icon('check', 13) : ''}</span>
       </button>`;
     }).join('');
+    const pairLabel = (ids) => {
+      const names = (ids || []).map((id) => playerById(id)?.name).filter(Boolean);
+      if (!names.length) return 'TBD';
+      const slots = names.slice(0, l.playersPerGame);
+      while (slots.length < l.playersPerGame) slots.push('TBD');
+      return slots.map(esc).join(' & ');
+    };
     const summaryRows = sc.games.map((gg, i) => {
       const valid = isGameValid(gg); const hw = gg.homeScore > gg.awayScore;
       const state = valid ? `${hw ? homeTeam.name : awayTeam.name} won` : (gg.homeScore === 0 && gg.awayScore === 0 ? 'Not scored' : 'In progress');
       return `<button type="button" class="match-summary-row ${i === activeIdx ? 'is-active' : ''}" data-action="game-tab" data-index="${i}">
-        <span class="ms-game">Game ${i + 1}</span><span class="ms-score">${gg.homeScore}–${gg.awayScore}</span><span class="ms-state ${valid ? 'is-valid' : ''}">${esc(state)}</span>
+        <span class="ms-game">Game ${i + 1}</span>
+        <span class="ms-score">${gg.homeScore}–${gg.awayScore}</span>
+        <span class="ms-players">${pairLabel(gg.homePlayers)} vs ${pairLabel(gg.awayPlayers)}</span>
+        <span class="ms-state ${valid ? 'is-valid' : ''}">${esc(state)}</span>
       </button>`;
     }).join('');
     const footStatus = sc.saving
@@ -1472,7 +1541,7 @@
     return `${pageHead({
       eyebrow: `League HQ${l.season ? ` · ${l.season}` : ''}`,
       title: esc(l.name),
-      subtitle: esc([l.venue, `${plural(l.weeks, 'week')}`, l.gameType === 'singles' ? 'Singles' : 'Doubles', `${plural(l.gamesPerMatch, 'game')} per match`].filter(Boolean).join(' · ')),
+      subtitle: esc([l.venue, `${plural(l.weeks, 'week')}`, l.gameType === 'singles' ? 'Singles' : 'Doubles', `${plural(l.gamesPerMatch, 'game')} per team each week`].filter(Boolean).join(' · ')),
       actions: `<a class="btn btn-outline" href="#/schedule">${icon('calendar', 16)} Schedule</a><a class="btn btn-primary" href="#/courtside">${icon('target', 16)} Courtside</a>`,
     })}
     ${showChecklist ? renderChecklist(steps) : ''}
@@ -1515,7 +1584,7 @@
           <div><h2>Week ${nextWeek.weekNumber} matchups</h2><p>${esc(fmtDateLong(nextWeek.date))}${l.venue ? ` · ${esc(l.venue)}` : ''}</p></div>
           <a class="link-btn" href="#/schedule?week=${nextWeek.weekNumber}">Full schedule ${icon('arrow-right', 14)}</a>
         </div>
-        ${weekMatches.length ? `<div class="match-list">${weekMatches.map(matchCard).join('')}</div>` : emptyState('calendar', `Week ${nextWeek.weekNumber} is open`, 'No matches are on the calendar for this league night yet.', weekEmptyCta)}
+        ${weekMatches.length ? renderRoundGroups(weekMatches) : emptyState('calendar', `Week ${nextWeek.weekNumber} is open`, 'No matches are on the calendar for this league night yet.', weekEmptyCta)}
       </section>
       <div class="home-side">
         <section class="panel">
@@ -1539,10 +1608,13 @@
     if (!summary) return '';
     const inel = summary.ineligible || []; const sits = summary.sitOuts || [];
     const allGood = !inel.length && !sits.length;
+    const l = league();
+    const roundsUsed = summary.roundsUsed ?? (summary.matchCount ? Math.ceil(summary.matchCount / Math.max(1, l.courts.length)) : 0);
+    const roundsText = summary.matchCount ? ` across ${plural(roundsUsed, 'round')}` : '';
     return `<div class="summary-box">
       <div class="summary-head">
         <span class="summary-icon">${icon('sparkles', 18)}</span>
-        <div><strong>Auto-scheduler report</strong><small>Generated ${esc(relTime(summary.generatedAt))} · ${summary.matchCount} match${summary.matchCount === 1 ? '' : 'es'} placed · ${summary.openSlots} of ${summary.slots} slot${summary.slots === 1 ? '' : 's'} left open</small></div>
+        <div><strong>Auto-scheduler report</strong><small>Generated ${esc(relTime(summary.generatedAt))} · ${plural(summary.matchCount, 'match', 'matches')} placed${roundsText} · ${summary.openSlots} of ${summary.slots} slot${summary.slots === 1 ? '' : 's'} left open</small></div>
       </div>
       ${allGood
         ? `<p class="summary-ok">${icon('check', 15)} Every active team was eligible and got a match this week.</p>`
@@ -1609,6 +1681,7 @@
     const hasFinal = finalCount > 0;
     const totalSlots = l.courts.length * l.timeSlots.length;
     const usedSlots = new Set(ms.map((m) => `${m.time}|${m.court}`)).size;
+    const roundsUsed = groupMatchesByRound(ms).length;
     const teams = activeTeams();
     const totalRoster = sum(teams, (t) => (t.roster || []).length);
     const totalAvail = sum(teams, (t) => availableForTeam(t, w).length);
@@ -1633,7 +1706,7 @@
     return `${pageHead({
       eyebrow: 'Schedule',
       title: 'Weekly schedule',
-      subtitle: 'Mark availability, assign weekly substitutes and let the auto-scheduler pair up teams with enough players.',
+      subtitle: 'Mark availability, assign weekly substitutes and let the auto-scheduler fill each round across your available courts.',
     })}
     <div class="week-strip" role="tablist" aria-label="League weeks">${strip}</div>
     <section class="panel week-panel">
@@ -1651,6 +1724,7 @@
       ${hasFinal && S.admin ? `<div class="inline-note note-warn">${icon('lock', 16)}<span>Week ${wn} has final results. Reopen those matches before auto-scheduling or changing substitutes.</span></div>` : ''}
       <div class="week-stats">
         <div class="week-stat"><span>Matches</span><strong>${ms.length}</strong></div>
+        <div class="week-stat"><span>Rounds used</span><strong>${roundsUsed}<small>/${l.timeSlots.length}</small></strong></div>
         <div class="week-stat"><span>Final results</span><strong>${finalCount}<small>/${ms.length}</small></strong></div>
         <div class="week-stat"><span>Match slots used</span><strong>${usedSlots}<small>/${totalSlots}</small></strong></div>
         <div class="week-stat"><span>Players available</span><strong>${totalAvail}<small>/${totalRoster}</small></strong></div>
@@ -1659,11 +1733,11 @@
     </section>
     <section class="schedule-section">
       <div class="section-head">
-        <div><h2>Matchups</h2><p>Courts and start times fill from the earliest slot. Every team plays at most once per league night.</p></div>
-        <span class="count-chip">${plural(ms.length, 'match', 'matches')}</span>
+        <div><h2>Matchups by round</h2><p>Each round fills every available court at its start time before moving to the next round. Every team plays at most once per league night.</p></div>
+        <span class="count-chip">${plural(ms.length, 'match', 'matches')} · ${plural(roundsUsed, 'round')}</span>
       </div>
       ${ms.length
-        ? `<div class="match-list">${ms.map(matchCard).join('')}</div>`
+        ? renderRoundGroups(ms)
         : `<div class="panel">${emptyState('calendar', `No matches yet for Week ${wn}`, S.admin ? 'Run the auto-scheduler to pair eligible teams, or add a match by hand.' : 'The organizer has not scheduled matches for this week yet.', emptyCta)}</div>`}
     </section>
     <section class="panel roster-panel">
@@ -1702,15 +1776,15 @@
         : `<div class="panel">${emptyState('search', 'No matches with these filters', 'Try another week or switch back to all matches.', `<button type="button" class="btn btn-outline" data-action="courtside-week" data-week="all">Show all weeks</button>`)}</div>`;
     } else {
       body = groups.map((g) => `<section class="courtside-week">
-        <div class="courtside-week-head"><h2>Week ${g.week.weekNumber}</h2><span class="muted">${esc(fmtDateLong(g.week.date))}</span><span class="count-chip">${plural(g.matches.length, 'match', 'matches')}</span></div>
-        <div class="match-list">${g.matches.map(matchCard).join('')}</div>
+        <div class="courtside-week-head"><h2>Week ${g.week.weekNumber}</h2><span class="muted">${esc(fmtDateLong(g.week.date))}</span><span class="count-chip">${plural(g.matches.length, 'match', 'matches')} · ${plural(groupMatchesByRound(g.matches).length, 'round')}</span></div>
+        ${renderRoundGroups(g.matches, `Week ${g.week.weekNumber} rounds`)}
       </section>`).join('');
     }
 
     return `${pageHead({
       eyebrow: 'Match day',
       title: 'Courtside scoring',
-      subtitle: 'Open any match to enter game scores from the court. Final results update team and player standings automatically.',
+      subtitle: 'Open any match to enter game scores from the court. Matches are grouped by round so you can score one round at a time. Final results update team and player standings automatically.',
     })}
     ${all.length ? `<div class="filter-bar">
       <div class="segmented" role="tablist" aria-label="Match status">
@@ -1791,7 +1865,7 @@
         <div class="standings-notes">
           <span class="note-chip">${icon('check', 15)} Counting ${plural(finals, 'final match', 'final matches')}</span>
           <span class="note-chip">${icon('trophy', 15)} Win ${l.winPoints} · Draw ${l.drawPoints} · Loss ${l.lossPoints} pts</span>
-          <span class="note-chip">${icon('target', 15)} ${l.pointsToWin} pts, win by ${l.winBy} · ${plural(l.gamesPerMatch, 'game')} per match${l.scoringType === 'rally' ? ' · rally scoring' : ' · side-out scoring'}</span>
+          <span class="note-chip">${icon('target', 15)} ${l.pointsToWin} pts, win by ${l.winBy} · ${plural(l.gamesPerMatch, 'game')} per team each week${l.scoringType === 'rally' ? ' · rally scoring' : ' · side-out scoring'}</span>
           ${view === 'players' && allPlayerRows.length ? `<span class="note-chip">${icon('user', 15)} ${playedPlayers} of ${allPlayerRows.length} players have played</span>` : ''}
         </div>
         <section class="standings-card panel">
@@ -2016,7 +2090,7 @@
         ])}
         ${rulesCard('target', 'Format & scoring', [
           ['Game type', `${l.gameType === 'singles' ? 'Singles' : 'Doubles'} · ${l.playersPerGame} player${l.playersPerGame > 1 ? 's' : ''} per side`],
-          ['Games per match', plural(l.gamesPerMatch, 'game')],
+          ['Games per team each week', plural(l.gamesPerMatch, 'game')],
           ['Game target', `${l.pointsToWin} points, win by ${l.winBy}`],
           ['Scoring style', l.scoringType === 'rally' ? 'Rally scoring' : 'Side-out scoring'],
           ['Team points', `Win ${l.winPoints} · Draw ${l.drawPoints} · Loss ${l.lossPoints}`],

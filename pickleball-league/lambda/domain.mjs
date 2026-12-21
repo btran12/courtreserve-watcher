@@ -89,7 +89,7 @@ export function validateLeague(input, existing = null) {
   const gameType = String(input.gameType || 'doubles');
   if (!GAME_TYPES.includes(gameType)) throw new ApiError(400, 'Game type must be doubles or singles.');
   const ppg = playersPerGameFor(gameType);
-  const gamesPerMatch = intIn(input.gamesPerMatch, 'Games per match', 1, 7);
+  const gamesPerMatch = intIn(input.gamesPerMatch, 'Games per team each week', 1, 15);
   const pointsToWin = intIn(input.pointsToWin, 'Points to win', 5, 99);
   const winBy = intIn(input.winBy, 'Win by', 1, 5);
   const scoringType = String(input.scoringType || 'side-out');
@@ -534,9 +534,11 @@ export function planWeekSchedule({ league, teams, players, week, historyMatches 
     }
   }
 
+  const sortedTimes = [...league.timeSlots].sort();
+  const courtList = league.courts;
   const slotList = [];
-  for (const time of [...league.timeSlots].sort()) {
-    for (const court of league.courts) slotList.push({ time, court });
+  for (let r = 0; r < sortedTimes.length; r += 1) {
+    for (const court of courtList) slotList.push({ time: sortedTimes[r], court, round: r + 1 });
   }
   const totalSlots = slotList.length;
   const maxMatches = Math.min(totalSlots, Math.floor(eligible.length / 2));
@@ -599,6 +601,7 @@ export function planWeekSchedule({ league, teams, players, week, historyMatches 
   const planned = oriented.map((m, i) => ({
     ...m,
     weekNumber: week.weekNumber,
+    round: slotList[i].round,
     court: slotList[i].court,
     time: slotList[i].time,
   }));
@@ -616,6 +619,7 @@ export function planWeekSchedule({ league, teams, players, week, historyMatches 
     weekNumber: week.weekNumber,
     generatedAt: Date.now(),
     matchCount: planned.length,
+    roundsUsed: new Set(planned.map((m) => m.round)).size,
     ineligible,
     sitOuts,
     openSlots: Math.max(0, totalSlots - planned.length),
@@ -691,11 +695,13 @@ export function buildState(items, { isAdmin = false, storage = 'unknown', now = 
     createdAt: w.createdAt || null, updatedAt: w.updatedAt || null,
   }));
 
+  const timeRound = new Map([...(league.timeSlots || [])].sort().map((t, i) => [t, i + 1]));
   const matches = rawMatches.map((m) => {
     const wk = weekByNumber.get(m.weekNumber);
     return {
       id: m.id, weekNumber: m.weekNumber, date: wk?.date || null,
       court: m.court, time: m.time,
+      round: timeRound.get(m.time) || (Number.isInteger(m.round) ? m.round : null),
       homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId,
       status: m.status === 'final' ? 'final' : 'scheduled',
       games: Array.isArray(m.games) ? m.games.map((g) => ({

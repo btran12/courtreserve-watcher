@@ -41,7 +41,7 @@ test('league validation normalizes times, courts and defaults', () => {
   assert.equal(l.minRosterSize, 3);
   assert.equal(playersPerGameFor('doubles'), 2);
   assert.equal(playersPerGameFor('singles'), 1);
-  assert.throws(() => sampleLeague({ gamesPerMatch: 0 }), /between 1 and 7/);
+  assert.throws(() => sampleLeague({ gamesPerMatch: 0 }), /between 1 and 15/);
   assert.throws(() => sampleLeague({ courts: ['Court 1', 'court 1'] }), /listed twice/);
   assert.throws(() => sampleLeague({ timeSlots: ['7pm'] }), /HH:MM/);
   assert.throws(() => sampleLeague({ minAvailablePerTeam: 4, minRosterSize: 3 }), /cannot exceed the minimum roster size/);
@@ -158,6 +158,32 @@ test('six-team round robin: scheduler meets every pair once, fills slots and bal
   for (const t of teams) {
     assert.ok(Math.abs(homeCounts.get(t.id) - awayCounts.get(t.id)) <= 1, 'home/away balanced within one');
   }
+});
+
+test('scheduler fills rounds across available courts before moving to the next start time', () => {
+  const l = sampleLeague({ courts: ['Court A', 'Court B', 'Court C'], timeSlots: ['19:00', '17:30'] });
+  const players = Array.from({ length: 32 }, (_, i) => player(`P${i}`));
+  const teams = Array.from({ length: 8 }, (_, i) => team(`Team ${String.fromCharCode(65 + i)}`, players.slice(i * 4, i * 4 + 4).map((p) => p.id)));
+  const { planned, summary } = planWeekSchedule({ league: l, teams, players, week: week(1), historyMatches: [] });
+  assert.equal(planned.length, 4, 'eight teams make four matches');
+  assert.equal(summary.roundsUsed, 2);
+  assert.ok(planned.every((m) => Number.isInteger(m.round)), 'each match has a round number');
+  assert.deepEqual(planned.filter((m) => m.round === 1).map((m) => m.time), ['17:30', '17:30', '17:30']);
+  assert.deepEqual(planned.filter((m) => m.round === 1).map((m) => m.court).sort(), ['Court A', 'Court B', 'Court C']);
+  assert.equal(planned.filter((m) => m.round === 2).length, 1);
+  assert.equal(planned.filter((m) => m.round === 2)[0].time, '19:00');
+  assert.equal(planned.filter((m) => m.round === 2)[0].court, 'Court A');
+  assert.equal(new Set(planned.flatMap((m) => [m.homeTeamId, m.awayTeamId])).size, 8, 'every team plays once');
+
+  // Fewer matches than courts stay in Round 1; empty later rounds are not created.
+  const lOneRound = sampleLeague({ courts: ['Court 1', 'Court 2'], timeSlots: ['18:00', '19:00'] });
+  const fourTeams = teams.slice(0, 4);
+  const firstFourPlayers = players.slice(0, 16);
+  const one = planWeekSchedule({ league: lOneRound, teams: fourTeams, players: firstFourPlayers, week: week(1), historyMatches: [] });
+  assert.equal(one.planned.length, 2);
+  assert.ok(one.planned.every((m) => m.round === 1 && m.time === '18:00'));
+  assert.deepEqual(one.planned.map((m) => m.court).sort(), ['Court 1', 'Court 2']);
+  assert.equal(one.summary.roundsUsed, 1);
 });
 
 test('odd team count rotates byes fairly', () => {

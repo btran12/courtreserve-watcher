@@ -3,14 +3,16 @@
 A small, self-contained league HQ for a recreational pickleball league:
 
 - **Setup wizard** — league name, season, venue, weekly league nights, game format (singles or doubles),
-  games per match (1–7), win-by, scoring style (side-out or rally), standings points, roster limits,
+  games per team each week (1-15), win-by, scoring style (side-out or rally), standings points, roster limits,
   courts and start times.
 - **Players & teams** — searchable player directory with DUPR, gender, active/inactive status and
   optional contact notes (only shown to the organizer). Teams hold more than two players and every
   player can be on one team at a time.
 - **Weekly auto-scheduling** — flag who is available each week, add week-scoped substitutes, then let
   the scheduler pair every eligible team into one match per league night. It minimizes rematches,
-  respects `minRosterSize` / `minAvailablePerTeam`, balances home/away and fills `courts × start times`.
+  respects `minRosterSize` / `minAvailablePerTeam`, balances home/away and fills each round across the
+  available courts before moving to the next start time. Matches are grouped into rounds on the
+  schedule and courtside scoring pages so it is easy to track scoring one round at a time.
 - **Courtside scoring console** — full-screen mobile-first scoring with +1/−1 per side, game-by-game
   tabs, lineup selection from the week's effective roster (permanent roster + subs), partner-rotating
   lineup suggestions (teammates partner with everyone before repeating; cross-team matchups are
@@ -76,8 +78,10 @@ the PIN, and the setup wizard appears.
 | `ADMIN_PIN` | `2468` | Organizer PIN for local dev |
 | `LEAGUE_DATA` | `.data/league.json` | JSON file used as the local store |
 
-`web/config.js` stays as `apiBase: "/api"` in the repo for local dev. The deploy script writes the
-production API base into its own staged copy (`.deploy/web/config.js`) before uploading.
+`web/config.js` keeps `apiBase: "/api"` for local dev and also carries `remoteApiBase`, the deployed
+AWS Function URL used when the static files are hosted somewhere without a same-origin API (such as
+GitHub Pages). The deploy script writes the production API base into its own staged copy
+(`.deploy/web/config.js`) before uploading.
 
 ### Tests
 
@@ -129,6 +133,30 @@ The stack outputs are also visible with:
 aws cloudformation describe-stacks --stack-name pickleball-league \
   --query "Stacks[0].Outputs" --output table
 ```
+
+### Host the web app on GitHub Pages
+
+The AWS deployment is still the backend. GitHub Pages only serves the static files in
+`pickleball-league/web/`, which this repository already exposes at
+`https://<user>.github.io/courtreserve-watcher/pickleball-league/web/` when Pages builds the `main`
+branch. Because GitHub Pages has no `/api` of its own, requests there would 404 unless the app targets
+the deployed service:
+
+- `web/config.js` defines `apiBase: "/api"` (used by the local dev server) and `remoteApiBase`, the
+  AWS Lambda Function URL. On any non-localhost host where `apiBase` is the relative `/api`, the app
+  automatically calls `remoteApiBase` instead, and the Function URL's CORS policy (`AllowOrigins: '*'`)
+  accepts the GitHub Pages origin.
+- After the first AWS deploy, or whenever the stack is recreated in another account/region, copy the
+  `ApiBase` stack output into `remoteApiBase` in `web/config.js`:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name pickleball-league \
+    --query "Stacks[0].Outputs[?OutputKey=='ApiBase'].OutputValue" --output text
+  ```
+
+- The app uses hash routing, so no SPA rewrite rules are needed on GitHub Pages. The organizer PIN is
+  not stored in the repository; sign in from the page as usual. CORS on the Function URL already allows
+  any origin because authentication uses the `x-admin-pin` header rather than cookies.
 
 ### Organizer PIN
 
@@ -205,7 +233,8 @@ or `413`.
 ## Rules implemented in the backend
 
 - **Formats** — `gameType` is `doubles` (2 players per side per game) or `singles` (1). `gamesPerMatch`
-  is 1–7. Scoring is `sideout` or `rally`; games are played to `pointsToWin` and must be won by `winBy`.
+  (shown in setup as "Games per team each week") is 1-15; each team plays one match per week, and that
+  match contains this many games. Scoring is `sideout` or `rally`; games are played to `pointsToWin` and must be won by `winBy`.
   `winPoints`, `drawPoints` and `lossPoints` feed team standings.
 - **Match validation** — a match can be finalized only when every configured game has a legal lineup
   from that week's effective roster and a valid winning score (a tie or a score inside `winBy` fails with
@@ -216,8 +245,10 @@ or `413`.
   players to be scheduled. Subs in a week with final results are blocked until those finals are reopened.
 - **Auto-scheduler** — each active team plays at most once per week; eligible teams are paired to
   minimise rematches (exact bitmask DP up to 16 teams, greedy above), with fairness ordering and
-  home/away balance; matches are placed into `timeSlots × courts` and the report is stored on the week
-  (`ineligible` teams with reasons, `sitOuts`, open slots). Re-running replaces non-final matches.
+  home/away balance; matches are assigned a `round` for their start-time slot and fill every available
+  court in Round 1 before moving to Round 2 (`timeSlots × courts` total slots). The report is stored on
+  the week (`ineligible` teams with reasons, `sitOuts`, `roundsUsed`, open slots). Re-running replaces
+  non-final matches.
 - **Standings** — team standings: played, wins, losses, draws, games won/lost (diff), points, points
   for/against (diff); player standings: games played, wins, losses, win percentage, points
   for/against (diff) and sub games — all computed from final matches only. Team ties break by wins,
