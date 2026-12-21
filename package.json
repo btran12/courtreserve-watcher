@@ -8,7 +8,10 @@
     "dupr": "node tools/dupr/server.mjs",
     "dupr:template": "node tools/dupr/build-template.mjs",
     "cpl": "node tools/cpl/server.mjs",
-    "cpl:template": "node tools/cpl/build-template.mjs"
+    "cpl:template": "node tools/cpl/build-template.mjs",
+    "league": "node pickleball-league/scripts/dev.mjs",
+    "league:test": "npm --prefix pickleball-league test",
+    "league:deploy": "node pickleball-league/scripts/deploy.mjs"
   },
   "dependencies": {
     "node-fetch": "^2.7.0"

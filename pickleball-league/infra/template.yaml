@@ -1,0 +1,256 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  DinkLeague - pickleball league manager. A vanilla JS single-page app on a private S3 bucket
+  served through CloudFront (OAC), backed by a Lambda Function URL API and a single on-demand
+  DynamoDB table. Deploy with `npm run deploy` from pickleball-league/ (see README.md).
+
+Parameters:
+  AdminPin:
+    Type: String
+    NoEcho: true
+    MinLength: 4
+    MaxLength: 64
+    Description: Organizer PIN required in the x-admin-pin header for writes (and to unlock admin views).
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    MinValue: 1
+    MaxValue: 3653
+    Description: Days to keep API Lambda logs in CloudWatch.
+
+Resources:
+  # ── Data: one on-demand table, every league item shares partition "LEAGUE" ────────────────
+  LeagueTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub '${AWS::StackName}-data'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  # ── API: Lambda (Node.js 22, arm64) behind a public Function URL ──────────────────────────
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-api'
+      RetentionInDays: !Ref LogRetentionDays
+
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole'
+      Policies:
+        - PolicyName: league-table
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                  - dynamodb:PutItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:BatchWriteItem
+                Resource: !GetAtt LeagueTable.Arn
+
+  ApiFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: ApiLogGroup
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-api'
+      Description: DinkLeague API - players, teams, weekly availability and subs, auto-scheduler, scoring and standings
+      Runtime: nodejs22.x
+      Handler: index.handler
+      Architectures:
+        - arm64
+      Timeout: 20
+      MemorySize: 256
+      Role: !GetAtt ApiRole.Arn
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref LeagueTable
+          ADMIN_PIN: !Ref AdminPin
+      Code: ../lambda
+
+  ApiFunctionUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !Ref ApiFunction
+      AuthType: NONE
+      InvokeMode: BUFFERED
+      Cors:
+        # Requests authenticate with the x-admin-pin header, never cookies, so a wildcard origin
+        # does not grant anything a caller could not do directly. Reads are public on purpose.
+        AllowCredentials: false
+        AllowHeaders:
+          - content-type
+          - x-admin-pin
+        AllowMethods:
+          # Function URLs answer preflight themselves; OPTIONS is not a valid enum value.
+          - GET
+          - POST
+          - PUT
+          - PATCH
+          - DELETE
+        AllowOrigins:
+          - '*'
+        MaxAge: 86400
+
+  ApiFunctionUrlPublicPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: '*'
+      FunctionUrlAuthType: NONE
+
+  ApiFunctionInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunction
+      Principal: '*'
+      InvokedViaFunctionUrl: true
+
+  # ── Site: private S3 bucket + CloudFront with Origin Access Control ───────────────────────
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub '${AWS::StackName}-site-${AWS::AccountId}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  SiteOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-site-oac'
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  SiteResponseHeadersPolicy:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub '${AWS::StackName}-site-headers'
+        Comment: Security headers for the DinkLeague app
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            ContentSecurityPolicy: !Sub
+              - "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; connect-src 'self' https://${ApiHost}; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+              - ApiHost: !Select [2, !Split ['/', !GetAtt ApiFunctionUrl.FunctionUrl]]
+            Override: true
+          ContentTypeOptions:
+            Override: true
+          FrameOptions:
+            FrameOption: DENY
+            Override: true
+          ReferrerPolicy:
+            ReferrerPolicy: strict-origin-when-cross-origin
+            Override: true
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 31536000
+            IncludeSubdomains: true
+            Preload: true
+            Override: true
+
+  SiteDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub '${AWS::StackName} web app'
+        DefaultRootObject: index.html
+        PriceClass: PriceClass_100
+        HttpVersion: http2
+        IPV6Enabled: true
+        Origins:
+          - Id: s3-site
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt SiteOriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: s3-site
+          ViewerProtocolPolicy: redirect-to-https
+          # Managed: CachingDisabled. The app is tiny and hash-routed, so every request
+          # revalidates against S3 (browser caching is driven by S3 Cache-Control metadata).
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          ResponseHeadersPolicyId: !Ref SiteResponseHeadersPolicy
+          Compress: true
+          AllowedMethods:
+            - GET
+            - HEAD
+
+  SiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SiteBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudFrontRead
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub '${SiteBucket.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${SiteDistribution}'
+
+Outputs:
+  SiteUrl:
+    Description: Public HTTPS URL of the DinkLeague app (CloudFront)
+    Value: !Sub 'https://${SiteDistribution.DomainName}'
+
+  ApiBase:
+    Description: API root the web app calls (Lambda Function URL, no trailing slash)
+    Value: !Join ['', ['https://', !Select [2, !Split ['/', !GetAtt ApiFunctionUrl.FunctionUrl]]]]
+
+  SiteBucketName:
+    Description: S3 bucket that holds the built web files (only CloudFront can read it)
+    Value: !Ref SiteBucket
+
+  DistributionId:
+    Description: CloudFront distribution ID (used for deploy cache invalidation)
+    Value: !Ref SiteDistribution
+
+  TableName:
+    Description: DynamoDB table holding the league
+    Value: !Ref LeagueTable
+
+  ApiFunctionName:
+    Description: API Lambda function name
+    Value: !Ref ApiFunction

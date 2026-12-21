@@ -145,3 +145,14 @@ toast for a watched event is mirrored to the device, so it still reaches you wit
 background or another app open. Tapping the notification opens the app on that event's day, and
 dismissing the toast dismisses its system notification. Toasts can be dismissed with their close
 button, by tapping them, or with a left/right swipe.
+
+---
+
+## DinkLeague - pickleball league manager
+
+[`pickleball-league/`](pickleball-league/README.md) is a separate, self-contained pickleball league
+manager (setup wizard, players and teams of any size, weekly availability and substitutions,
+rematch-aware auto-scheduling, mobile courtside scoring with lineups, and team + player standings).
+It runs locally with `npm run league` (<http://localhost:8790>, PIN `2468`) and deploys to AWS with
+`npm run league:deploy` (Lambda Function URL + DynamoDB + S3/CloudFront). Details, API and rules:
+[`pickleball-league/README.md`](pickleball-league/README.md).

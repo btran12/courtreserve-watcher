@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>DinkLeague · Pickleball league HQ</title>
+  <meta name="description" content="Set up a pickleball league, build teams, auto-schedule league nights around player availability, score courtside and track player and team standings.">
+  <meta name="theme-color" content="#0F3D34">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" href="fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <div class="boot-screen" role="status" aria-live="polite">
+      <div class="boot-mark"></div>
+      <p>Warming up the courts…</p>
+    </div>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+  <noscript>
+    <div style="padding:32px;font-family:sans-serif;text-align:center">
+      <h1>DinkLeague needs JavaScript</h1>
+      <p>Turn on JavaScript in this browser to set up your league, score matches and view standings.</p>
+    </div>
+  </noscript>
+  <script src="config.js"></script>
+  <script src="lineups.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>

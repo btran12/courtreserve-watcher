@@ -1,0 +1,11 @@
+{
+  "name": "dinkleague",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DinkLeague — pickleball league setup, weekly auto-scheduling, courtside scoring and standings on AWS.",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "deploy": "node scripts/deploy.mjs"
+  }
+}

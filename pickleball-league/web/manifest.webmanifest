@@ -1,0 +1,12 @@
+{
+  "name": "DinkLeague",
+  "short_name": "DinkLeague",
+  "description": "Pickleball league setup, auto-scheduling, courtside scoring and standings.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F3F1E8",
+  "theme_color": "#0F3D34",
+  "icons": [
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

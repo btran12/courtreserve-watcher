@@ -4,3 +4,7 @@ package-lock.json
 # DUPR lookup proxy: session cookie and cached ratings stay local
 tools/dupr/cookie.txt
 tools/dupr/cache.json
+
+# DinkLeague (pickleball-league): local dev data and deploy state (organizer PIN, packaged template, web staging)
+pickleball-league/.data/
+pickleball-league/.deploy/
