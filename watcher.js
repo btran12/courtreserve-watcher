@@ -5,7 +5,7 @@ const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 
 const CONFIG = {
   orgId: '17397',
-  days: [1, 3, 5], // Mon, Wed, Fri
+  days: [1, 2, 3, 4, 5], // Mon-Fri
   startAtOrAfterMinutes: 19 * 60, // 7:00 PM
   weeksAhead: 4,
   maxLogEntries: 3000,
@@ -78,8 +78,8 @@ function buildSlots(events, now) {
       name: clean(ev.EventName || ev.Title),
       signed: ev.SignedMembers || 0,
       wait: ev.WaitListCount || 0,
-      capacity: ev.Capacity || ev.MaxMembers || ev.MaxParticipants || ev.TotalSpots || ev.MaxCapacity || null,
-      spotsRemaining: ev.SpotsRemaining || ev.AvailableSpots || ev.OpenSpots || ev.SpotsAvailable || null,
+      capacity: ev.Capacity || ev.MaxMembers || ev.MaxParticipants || ev.MaxMembersOnEvent || ev.TotalSpots || ev.MaxCapacity || null,
+      spotsRemaining: ev.SpotsRemaining ?? ev.AvailableSpots ?? ev.OpenSpots ?? ev.SpotsAvailable ?? null,
       durationMin: start && end ? Math.round((end - start) / 60000) : null,
     });
   }
@@ -110,6 +110,21 @@ function mergePeople(perEvent) {
 // the OrganizationMemberId lives next to each person in `people`.
 function namesOf(list) {
   return (list || []).map((x) => (typeof x === 'string' ? x : x && x.name)).filter(Boolean);
+}
+
+// Carry a single event's roster over from the previous snapshot when its detail
+// lookup fails (for example "League Practice Session" events return NotFound from
+// ApiDetails). This keeps member ids and avoids logging fake "left" changes, while
+// still letting the other events in the same time slot refresh normally.
+function previousEventParticipants(prevSlot, eventName) {
+  const reg = [];
+  const wait = [];
+  for (const [name, person] of Object.entries((prevSlot && prevSlot.people) || {})) {
+    if (!person || !(person.ev || []).includes(eventName)) continue;
+    const entry = person.id ? { name, id: person.id } : { name };
+    (person.status === 'wait' ? wait : reg).push(entry);
+  }
+  return { reg, wait };
 }
 
 function diffSlot(oldPeople, newPeople) {
@@ -180,9 +195,10 @@ async function readParticipants(number) {
   const payload = await r.text();
 
   let model = null;
+  let json = null;
   try {
-    const j = JSON.parse(payload);
-    model = j && j.Data && j.Data.EventData;
+    json = JSON.parse(payload);
+    model = json && json.Data && json.Data.EventData;
   } catch { /* legacy HTML response */ }
 
   if (model) {
@@ -190,6 +206,10 @@ async function readParticipants(number) {
     console.log(`[ApiDetails] Event ${number}: ${result.reg.length} registrants `
       + `(${result.reg.filter((p) => p.id).length} with member id), ${result.wait.length} waitlisted`);
     return result;
+  }
+
+  if (json && (json.isValid === false || json.Data === 'NotFound' || json.data === 'NotFound')) {
+    throw new Error(`ApiDetails: event ${number} not found`);
   }
 
   return participantsFromHtml(number, payload);
@@ -348,16 +368,37 @@ async function main() {
   const ts = Date.now();
   const newLog = [];
   const snapshots = { ...state.snapshots };
-  const failed = new Set();
-  targets.forEach((t, i) => { if (!results[i]) failed.add(t.slot.key); });
+  const failedBySlot = new Map();
+  targets.forEach((t, i) => {
+    const entry = failedBySlot.get(t.slot.key) || { total: 0, failed: 0 };
+    entry.total += 1;
+    if (!results[i]) entry.failed += 1;
+    failedBySlot.set(t.slot.key, entry);
+  });
 
   for (const slot of slots) {
-    if (failed.has(slot.key)) continue;
+    const slotFailures = failedBySlot.get(slot.key);
+    // If every event in the slot failed, leave the previous snapshot untouched.
+    if (slotFailures && slotFailures.failed === slotFailures.total) continue;
+    const prev = state.snapshots[slot.key];
+    const prevEvents = new Map(((prev && prev.events) || []).map((e) => [e.name, e]));
     const perEvent = targets.map((t, i) => ({ t, r: results[i] }))
       .filter(({ t }) => t.slot === slot)
-      .map(({ t, r }) => ({ eventName: t.ev.name, reg: r.reg, wait: r.wait, capacity: r.capacity, spotsRemaining: r.spotsRemaining }));
+      .map(({ t, r }) => {
+        if (r) return { eventName: t.ev.name, reg: r.reg, wait: r.wait, capacity: r.capacity, spotsRemaining: r.spotsRemaining };
+        const previous = previousEventParticipants(prev, t.ev.name);
+        const prevEvent = prevEvents.get(t.ev.name);
+        const capacity = t.ev.capacity != null ? t.ev.capacity
+          : (prevEvent && prevEvent.capacity != null ? prevEvent.capacity : null);
+        let spotsRemaining = t.ev.spotsRemaining != null ? t.ev.spotsRemaining
+          : (prevEvent && prevEvent.spotsRemaining != null ? prevEvent.spotsRemaining : null);
+        if (spotsRemaining == null && capacity != null) {
+          const signed = t.ev.signed != null ? Number(t.ev.signed) : previous.reg.length;
+          spotsRemaining = Math.max(0, capacity - (Number.isFinite(signed) ? signed : previous.reg.length));
+        }
+        return { eventName: t.ev.name, reg: previous.reg, wait: previous.wait, capacity, spotsRemaining };
+      });
     const people = mergePeople(perEvent);
-    const prev = state.snapshots[slot.key];
     
     if (!prev && state.initialized) {
       newLog.push({ ts, slot: slot.key, label: slotLabel(slot), type: 'tracking', name: '', ev: slot.events.map((e) => e.name).join(' / '),

@@ -2,7 +2,7 @@
 
 Automated 24/7 background scanner for CourtReserve event schedules and registrant lists. 
 
-It tracks evening events (Monday, Wednesday, Friday after 7:00 PM), monitors registrations and waitlists, logs roster changes (joins, leaves, waitlist promotions), and uploads state updates to AWS for real-time viewing.
+It tracks evening events (Monday through Friday after 7:00 PM), monitors registrations and waitlists, logs roster changes (joins, leaves, waitlist promotions), and uploads state updates to AWS for real-time viewing.
 
 ---
 
@@ -47,7 +47,7 @@ It tracks evening events (Monday, Wednesday, Friday after 7:00 PM), monitors reg
 1. **Scheduled Runs**: GitHub Actions runs `watcher.js` every 15 minutes using Node.js.
 2. **Fetch History**: The script downloads the current `state.json` from the CloudFront distribution to maintain state continuity.
 3. **Scan Events**: It scans the upcoming 4 weeks of the CourtReserve calendar for organization `17397`.
-4. **Scrape Registrants**: For matching slots (Mon/Wed/Fri starting at or after 7:00 PM), it reads the event's `EventsApi/ApiDetails` payload. Requesting it with the member portal's React headers (`X-Requested-By: ReactApp` + `ajaxCall=true`) returns the portal JSON model instead of the legacy HTML tables, which is the only variant that includes each registrant's `OrganizationMemberId` (guests and waitlist entries have none). Names, member ids and spots/capacity come from that model; the old HTML tables are still parsed as a fallback.
+4. **Scrape Registrants**: For matching slots (Mon-Fri starting at or after 7:00 PM), it reads the event's `EventsApi/ApiDetails` payload. Requesting it with the member portal's React headers (`X-Requested-By: ReactApp` + `ajaxCall=true`) returns the portal JSON model instead of the legacy HTML tables, which is the only variant that includes each registrant's `OrganizationMemberId` (guests and waitlist entries have none). Names, member ids and spots/capacity come from that model; the old HTML tables are still parsed as a fallback. If one event's details cannot be read (for example a private League Practice Session returns `NotFound`), its previous roster is carried over and the other events in the same time slot still refresh.
 5. **Diff & Log**: It compares current participant lists with historical snapshots to detect:
    - ➕ **Joined** / **Waitlist Joined**
    - ➖ **Left** / **Waitlist Left**
@@ -93,7 +93,7 @@ You can adjust tracking filters directly in `watcher.js` inside the `CONFIG` obj
 ```javascript
 const CONFIG = {
   orgId: '17397',                      // CourtReserve Organization ID
-  days: [1, 3, 5],                     // Target days: 0=Sun, 1=Mon, ..., 6=Sat
+  days: [1, 2, 3, 4, 5],               // Target days: 0=Sun, 1=Mon, ..., 6=Sat
   startAtOrAfterMinutes: 19 * 60,      // Filter events starting at or after 7:00 PM
   weeksAhead: 4,                       // Number of weeks ahead to scan
   maxLogEntries: 3000,                 // Maximum log history retained
