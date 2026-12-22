@@ -498,7 +498,10 @@ async function readCourtSlots(cfg, dateStr) {
 
 // Free [start, end] windows per court for one day, as 'HH:MM' pairs, derived from the
 // per-slot availability the booking page itself renders (events, member reservations, closures).
-function freeWindowsFromSlots(cfg, items, dateStr, fromMin) {
+// The booking feed reports 30-minute slots and rounds event starts up to the next slot (a 7:15 PM
+// event appears blocked from 7:30 PM). Use the exact calendar event start/end times to trim/extend
+// the free windows for the courts whose availability changes in the adjacent slot.
+function freeWindowsFromSlots(cfg, items, dateStr, fromMin, events = []) {
   const toMin = (date) => {
     const p = zonedParts(date, CONFIG.timeZone);
     if (p.dateStr < dateStr) return 0;
@@ -507,36 +510,97 @@ function freeWindowsFromSlots(cfg, items, dateStr, fromMin) {
   };
   const free = {};
   cfg.courts.forEach((c) => { free[c.id] = []; });
+  const slots = [];
   for (const it of items) {
-    if (it.IsClosed) continue;
-    const ids = (it.AvailableCourtIds || []).map(String);
     const start = msDate(it.Start);
     const end = msDate(it.End);
-    if (!ids.length || !start || !end) continue;
+    if (!start || !end) continue;
     const s = toMin(start);
     const e = toMin(end);
     if (e <= s) continue;
+    const ids = new Set(it.IsClosed ? [] : (it.AvailableCourtIds || []).map(String).filter((id) => free[id]));
+    slots.push({ s, e, ids });
     for (const id of ids) {
       const list = free[id];
-      if (!list) continue;
       const last = list[list.length - 1];
       if (last && s - last[1] <= 1) last[1] = Math.max(last[1], e);
       else list.push([s, e]);
     }
   }
+  slots.sort((a, b) => a.s - b.s || a.e - b.e);
+
+  const parseMinutes = (t) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || ''));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const startTrim = new Map();
+  const endExtend = new Map();
+  const eventRanges = [];
+  for (const ev of events || []) {
+    const es = parseMinutes(ev.time);
+    if (es == null || es < 0 || es >= 24 * 60) continue;
+    const startSlot = slots.find((sl) => sl.s < es && es < sl.e);
+    if (startSlot) {
+      const prior = startTrim.get(startSlot.s);
+      if (prior == null || es < prior) startTrim.set(startSlot.s, es);
+    }
+    const duration = Number(ev.durationMin);
+    if (!Number.isFinite(duration) || duration <= 0) continue;
+    const ee = Math.min(es + duration, 24 * 60);
+    if (ee <= 0 || ee >= 24 * 60) continue;
+    eventRanges.push({ es, ee });
+    const endSlot = slots.find((sl) => sl.s < ee && ee < sl.e);
+    if (endSlot) {
+      const prior = endExtend.get(endSlot.s);
+      if (prior == null || ee > prior) endExtend.set(endSlot.s, ee);
+    }
+  }
+
+  // If an event ends on the slot boundary, it may occupy the same courts through the whole slot;
+  // without court assignments we keep the boundary rather than risk showing occupied courts free.
+  const boundaryEnd = new Set();
+  for (const sl of slots) {
+    if (eventRanges.some((r) => r.ee === sl.e && r.es < sl.e)) boundaryEnd.add(sl.s);
+  }
+
+  for (const slot of slots) {
+    const next = slots.find((sl) => sl.s === slot.e);
+    if (!next) continue;
+    const trimAt = startTrim.get(slot.s);
+    if (trimAt != null) {
+      for (const court of cfg.courts) {
+        const id = court.id;
+        if (!slot.ids.has(id) || next.ids.has(id)) continue;
+        for (const interval of free[id]) {
+          if (interval[0] < trimAt && trimAt < interval[1]) { interval[1] = trimAt; break; }
+        }
+      }
+    }
+    const extendTo = endExtend.get(slot.s);
+    if (extendTo != null && !boundaryEnd.has(slot.s)) {
+      for (const court of cfg.courts) {
+        const id = court.id;
+        if (slot.ids.has(id) || !next.ids.has(id)) continue;
+        for (const interval of free[id]) {
+          if (interval[0] === slot.e) { interval[0] = extendTo; break; }
+        }
+      }
+    }
+  }
+
   const opening = Math.max(cfg.openMin, fromMin || 0);
   const closing = cfg.closeMin;
   const out = {};
   for (const [id, list] of Object.entries(free)) {
     out[id] = list
       .map(([s, e]) => [Math.max(s, opening), Math.min(e, closing)])
-      .filter(([s, e]) => e - s >= cfg.minInterval)
+      .filter(([s, e]) => e - s > 0)
       .map(([s, e]) => [hhmm(s), hhmm(e)]);
   }
   return out;
 }
 
-async function readCourts(prev, todayStr, nowMin) {
+async function readCourts(prev, todayStr, nowMin, eventDays = {}) {
   let cfg;
   try {
     cfg = await readCourtConfig();
@@ -549,7 +613,7 @@ async function readCourts(prev, todayStr, nowMin) {
   const dates = Array.from({ length: CONFIG.courtDaysAhead }, (_, i) => addDays(todayStr, i));
   const results = await pool(dates, CONFIG.concurrency, async (date) => {
     try {
-      return freeWindowsFromSlots(cfg, await readCourtSlots(cfg, date), date, date === todayStr ? nowMin : 0);
+      return freeWindowsFromSlots(cfg, await readCourtSlots(cfg, date), date, date === todayStr ? nowMin : 0, eventDays[date] || []);
     } catch (e) {
       console.error(`Failed to read court availability for ${date}:`, e.message);
       return null;
@@ -751,7 +815,7 @@ export const handler = async () => {
   state.eventDays = nextEventDays;
 
   try {
-    state.courts = await readCourts(state.courts, nyParts.dateStr, nyParts.minutes);
+    state.courts = await readCourts(state.courts, nyParts.dateStr, nyParts.minutes, state.eventDays);
   } catch (e) {
     console.error('Failed to read court availability:', e.message);
   }
