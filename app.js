@@ -825,23 +825,32 @@ function courtSegments(day, courtId, openMin, closeMin) {
 // 7:00-7:30 open block) and then occupy the following unavailable block, so match on the
 // event's whole duration rather than just its start time.
 // Each entry carries just the light summary the timeline block needs: title and counts.
-function eventsInRange(snapshots, dateStr, s, e) {
-  if (!snapshots) return [];
+function eventsInRange(data, dateStr, s, e) {
+  if (!data) return [];
   const out = [];
-  for (const [, snapshot] of Object.entries(snapshots)) {
+  const push = (time, evt) => {
+    const start = toMinutes(time);
+    const duration = Number(evt.durationMin);
+    const end = start + (duration > 0 ? duration : 0);
+    if (start >= e || end <= s) return;
+    out.push({
+      name: evt.name || '',
+      number: evt.number || null,
+      signed: evt.signed || 0,
+      wait: evt.waitCount || evt.wait || 0,
+    });
+  };
+
+  if (data.eventDays && typeof data.eventDays === 'object') {
+    const list = Array.isArray(data.eventDays[dateStr]) ? data.eventDays[dateStr] : [];
+    for (const evt of list) push(evt.time, evt);
+    return out;
+  }
+
+  // Older cached states only store tracked slots in snapshots.
+  for (const snapshot of Object.values(data.snapshots || {})) {
     if (snapshot.date !== dateStr) continue;
-    const start = toMinutes(snapshot.time);
-    for (const evt of snapshot.events || []) {
-      const duration = Number(evt.durationMin);
-      const end = start + (duration > 0 ? duration : 0);
-      if (start >= e || end <= s) continue;
-      out.push({
-        name: evt.name || '',
-        number: evt.number || null,
-        signed: evt.signed || 0,
-        wait: evt.waitCount || 0,
-      });
-    }
+    for (const evt of snapshot.events || []) push(snapshot.time, evt);
   }
   return out;
 }
@@ -922,7 +931,7 @@ function renderCourtsModal() {
       const label = `${clockLabel(s)}–${clockLabel(e)}`;
       const showText = h >= 26;
       const tall = h > 190 ? ' tall' : '';
-      const evts = free ? [] : eventsInRange(currentData.snapshots, courtsModalDate, s, e);
+      const evts = free ? [] : eventsInRange(currentData, courtsModalDate, s, e);
       const names = [...new Set(evts.map((evt) => evt.name).filter(Boolean))];
       const players = evts.reduce((n, evt) => n + evt.signed, 0);
       const waitN = evts.reduce((n, evt) => n + evt.wait, 0);

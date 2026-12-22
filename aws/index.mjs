@@ -57,39 +57,88 @@ function slotLabel(slot) {
   return `${day} ${fmtTime(slot.time)}`;
 }
 
-function buildSlots(events, now) {
+function parseEventOccurrences(events) {
   const seen = new Set();
-  const slots = new Map();
-  let _keysLogged = false;
+  const occurrences = [];
   for (const ev of events) {
-    if (!_keysLogged) { console.log('Event keys:', Object.keys(ev).sort().join(', ')); _keysLogged = true; }
     if (seen.has(ev.ReservationId)) continue;
     seen.add(ev.ReservationId);
     const start = parseMsDate(ev.Start);
     const end = parseMsDate(ev.End);
-    if (!start || ev.IsLeague || ev.TournamentId) continue;
-    if (end && end < now) continue;
+    if (!start) continue;
     const p = zonedParts(start, ev.TimeZone || CONFIG.timeZone);
-    // Track the evening: either the event starts at/after 7:00 PM, or it is still
-    // running at 7:00 PM (e.g. a 6–8 PM event). Comparing real instants rather than
-    // wall-clock minutes also handles events that run past midnight.
-    const eveningStart = new Date(start.getTime() + (CONFIG.startAtOrAfterMinutes - p.minutes) * 60000);
-    const startsInEvening = start >= eveningStart;
-    const runsThroughEvening = !!end && end > eveningStart;
-    if (!CONFIG.days.includes(p.dow) || !(startsInEvening || runsThroughEvening)) continue;
-    const key = `${p.dateStr} ${p.timeStr}`;
-    if (!slots.has(key)) slots.set(key, { key, date: p.dateStr, time: p.timeStr, events: [] });
-    slots.get(key).events.push({
+    occurrences.push({
+      isLeague: !!ev.IsLeague,
+      tournamentId: ev.TournamentId || null,
+      date: p.dateStr,
+      time: p.timeStr,
+      dow: p.dow,
+      minutes: p.minutes,
+      startMs: start.getTime(),
+      endMs: end ? end.getTime() : null,
       number: ev.Number,
       name: clean(ev.EventName || ev.Title),
       signed: ev.SignedMembers || 0,
       wait: ev.WaitListCount || 0,
       capacity: ev.Capacity || ev.MaxMembers || ev.MaxParticipants || ev.MaxMembersOnEvent || ev.TotalSpots || ev.MaxCapacity || null,
       spotsRemaining: ev.SpotsRemaining ?? ev.AvailableSpots ?? ev.OpenSpots ?? ev.SpotsAvailable ?? null,
-      durationMin: start && end ? Math.round((end - start) / 60000) : null,
+      durationMin: end ? Math.round((end - start) / 60000) : null,
+    });
+  }
+  return occurrences;
+}
+
+function isTrackedOccurrence(occ) {
+  if (occ.isLeague || occ.tournamentId) return false;
+  // Track the evening: an event that starts at/after 7:00 PM, or one still running at
+  // 7:00 PM (e.g. a 6–8 PM event). Real instants keep this correct across midnight.
+  const eveningStartMs = occ.startMs + (CONFIG.startAtOrAfterMinutes - occ.minutes) * 60000;
+  const startsInEvening = occ.startMs >= eveningStartMs;
+  const runsThroughEvening = occ.endMs != null && occ.endMs > eveningStartMs;
+  return CONFIG.days.includes(occ.dow) && (startsInEvening || runsThroughEvening);
+}
+
+function buildSlots(occurrences, now) {
+  const slots = new Map();
+  for (const occ of occurrences) {
+    if (occ.endMs != null && occ.endMs < now) continue;
+    if (!isTrackedOccurrence(occ)) continue;
+    const key = `${occ.date} ${occ.time}`;
+    if (!slots.has(key)) slots.set(key, { key, date: occ.date, time: occ.time, events: [] });
+    slots.get(key).events.push({
+      number: occ.number,
+      name: occ.name,
+      signed: occ.signed,
+      wait: occ.wait,
+      capacity: occ.capacity,
+      spotsRemaining: occ.spotsRemaining,
+      durationMin: occ.durationMin,
     });
   }
   return [...slots.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+// Every event for each local day, independent of the participant-tracking filter. The open-courts
+// timeline uses this to label blocked time for events that are not roster-tracked.
+function buildEventDays(occurrences) {
+  const days = {};
+  for (const occ of occurrences) {
+    if (!days[occ.date]) days[occ.date] = [];
+    days[occ.date].push({
+      time: occ.time,
+      durationMin: occ.durationMin,
+      name: occ.name,
+      number: occ.number,
+      signed: occ.signed,
+      waitCount: occ.wait,
+      capacity: occ.capacity,
+      spotsRemaining: occ.spotsRemaining,
+    });
+  }
+  for (const list of Object.values(days)) {
+    list.sort((a, b) => a.time.localeCompare(b.time) || a.name.localeCompare(b.name));
+  }
+  return days;
 }
 
 function mergePeople(perEvent) {
@@ -133,6 +182,21 @@ function previousEventParticipants(prevSlot, eventName) {
   return { reg, wait };
 }
 
+// If one event is removed from a multi-event slot, ignore only that event's people when
+// diffing so a deletion is not reported as everyone leaving a roster.
+function restrictPreviousPeople(prevPeople, eventNames) {
+  const out = {};
+  for (const [name, person] of Object.entries(prevPeople || {})) {
+    if (!person) continue;
+    const ev = Array.isArray(person.ev) ? person.ev : null;
+    if (!ev || !ev.length) { out[name] = person; continue; }
+    const kept = ev.filter((n) => eventNames.has(n));
+    if (!kept.length) continue;
+    out[name] = kept.length === ev.length ? person : { ...person, ev: kept };
+  }
+  return out;
+}
+
 function diffSlot(oldPeople, newPeople) {
   const changes = [];
   const names = new Set([...Object.keys(oldPeople), ...Object.keys(newPeople)]);
@@ -171,7 +235,8 @@ async function readWeek(startLocal) {
   });
   if (!r.ok) throw new Error(`calendar HTTP ${r.status}`);
   const j = await r.json();
-  return j.Data || [];
+  if (!j || !Array.isArray(j.Data)) throw new Error('calendar: unexpected payload');
+  return j.Data;
 }
 
 // Participants of one reservation, as [{ name, id }] for registrants and waitlist, plus capacity.
@@ -348,6 +413,8 @@ function addDays(dateStr, n) {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
+
+const localDateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 // ── Court availability (per-court free windows) ──────────────────────────────
 // The member portal scheduler gets its grid from /Online/Reservations/ReadConsolidated, which
@@ -553,13 +620,32 @@ export const handler = async () => {
   const weekStarts = Array.from({ length: CONFIG.weeksAhead }, (_, i) => {
     const d = new Date(today); d.setDate(d.getDate() + 7 * i); return d;
   });
+  const scanLastDate = addDays(nyParts.dateStr, CONFIG.weeksAhead * 7 - 1);
 
   let events = [];
+  const fetchedDates = new Set();
   for (const ws of weekStarts) {
-    try { events = events.concat(await readWeek(ws)); } catch (e) { console.error(e.message); }
+    try {
+      events = events.concat(await readWeek(ws));
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(ws); d.setDate(d.getDate() + i);
+        fetchedDates.add(localDateKey(d));
+      }
+    } catch (e) { console.error(e.message); }
   }
 
-  const slots = buildSlots(events, now);
+  const occurrences = parseEventOccurrences(events);
+  const slots = buildSlots(occurrences, now.getTime());
+  const eventDays = buildEventDays(occurrences);
+  const currentEventNumbers = new Set(occurrences.map((o) => o.number).filter(Boolean));
+  const occurrencesByKey = new Map();
+  for (const occ of occurrences) {
+    const key = `${occ.date} ${occ.time}`;
+    const entry = occurrencesByKey.get(key) || { numbers: new Set(), names: new Set() };
+    if (occ.number) entry.numbers.add(occ.number);
+    if (occ.name) entry.names.add(occ.name);
+    occurrencesByKey.set(key, entry);
+  }
   const targets = slots.flatMap((s) => s.events.map((e) => ({ slot: s, ev: e })));
   const results = await pool(targets, CONFIG.concurrency, async ({ ev }) => {
     // if (!ev.signed && !ev.wait) return { reg: [], wait: [] };
@@ -574,20 +660,15 @@ export const handler = async () => {
   const ts = Date.now();
   const newLog = [];
   const snapshots = { ...state.snapshots };
-  const failedBySlot = new Map();
-  targets.forEach((t, i) => {
-    const entry = failedBySlot.get(t.slot.key) || { total: 0, failed: 0 };
-    entry.total += 1;
-    if (!results[i]) entry.failed += 1;
-    failedBySlot.set(t.slot.key, entry);
-  });
 
   for (const slot of slots) {
-    const slotFailures = failedBySlot.get(slot.key);
-    // If every event in the slot failed, leave the previous snapshot untouched.
-    if (slotFailures && slotFailures.failed === slotFailures.total) continue;
     const prev = state.snapshots[slot.key];
     const prevEvents = new Map(((prev && prev.events) || []).map((e) => [e.name, e]));
+    for (const [name, prevEvent] of prevEvents) {
+      if (slot.events.some((e) => e.name === name)) continue;
+      if (prevEvent.number && currentEventNumbers.has(prevEvent.number)) continue;
+      if (state.initialized) newLog.push({ ts, slot: slot.key, label: slotLabel(slot), type: 'removed', name, ev: name });
+    }
     const perEvent = targets.map((t, i) => ({ t, r: results[i] }))
       .filter(({ t }) => t.slot === slot)
       .map(({ t, r }) => {
@@ -610,7 +691,9 @@ export const handler = async () => {
       newLog.push({ ts, slot: slot.key, label: slotLabel(slot), type: 'tracking', name: '', ev: slot.events.map((e) => e.name).join(' / '),
         note: `${Object.values(people).filter((p) => p.status === 'reg').length} registered, ${Object.values(people).filter((p) => p.status === 'wait').length} waitlisted` });
     } else if (prev) {
-      diffSlot(prev.people, people).forEach((c) => newLog.push({ ts, slot: slot.key, label: slotLabel(slot), ...c }));
+      const trackedNames = new Set(slot.events.map((e) => e.name));
+      const previousPeople = restrictPreviousPeople(prev.people, trackedNames);
+      diffSlot(previousPeople, people).forEach((c) => newLog.push({ ts, slot: slot.key, label: slotLabel(slot), ...c }));
     }
         // Build per-event name map for snapshot
     const perEventMap = {};
@@ -634,7 +717,39 @@ export const handler = async () => {
     };
   }
 
+  // Remove tracked snapshots for dates that were refreshed successfully but no longer have a
+  // matching calendar occurrence (the event was deleted or moved). Events that are still listed
+  // at the same time (for example one that ended earlier today) keep their previous snapshot.
+  for (const key of Object.keys(snapshots)) {
+    const snap = snapshots[key];
+    const date = (snap && snap.date) || String(key).slice(0, 10);
+    if (!fetchedDates.has(date)) continue;
+    const atKey = occurrencesByKey.get(key);
+    const stillListed = !!atKey && !!snap && Array.isArray(snap.events) && snap.events.some((ev) =>
+      (ev.number && atKey.numbers.has(ev.number)) || (!ev.number && ev.name && atKey.names.has(ev.name)));
+    if (stillListed) continue;
+    if (state.initialized && snap && Array.isArray(snap.events)) {
+      for (const ev of snap.events) {
+        if (ev.number && currentEventNumbers.has(ev.number)) continue;
+        newLog.push({ ts, slot: key, label: slotLabel(snap), type: 'removed', name: ev.name || '', ev: ev.name || '' });
+      }
+    }
+    delete snapshots[key];
+  }
   state.snapshots = snapshots;
+
+  // Replace the per-day event index for every date the calendar refresh covered. Failed week
+  // fetches retain their previous entries rather than being mistaken for deleted events.
+  const nextEventDays = { ...(state.eventDays && typeof state.eventDays === 'object' ? state.eventDays : {}) };
+  for (const date of fetchedDates) delete nextEventDays[date];
+  for (const [date, list] of Object.entries(eventDays)) {
+    if (fetchedDates.has(date)) nextEventDays[date] = list;
+  }
+  for (const date of Object.keys(nextEventDays)) {
+    if (date < nyParts.dateStr || date > scanLastDate) delete nextEventDays[date];
+  }
+  state.eventDays = nextEventDays;
+
   try {
     state.courts = await readCourts(state.courts, nyParts.dateStr, nyParts.minutes);
   } catch (e) {
