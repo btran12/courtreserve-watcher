@@ -978,11 +978,11 @@ function renderCourtsModal() {
 // club scans at check-in. The watcher stores it per participant; tapping a roster name opens this
 // sheet, which shows the id and a Code 128 barcode generated from it. The Code 128 renderer and
 // the standalone check-in page live in barcode.js (no external library, works offline / from file://).
-let personSheet = null; // { key: slot key, name: participant name }
+let personSheet = null; // { key: slot key, name: participant name, period: attendance period }
 
 function openPersonSheet(slotKey, name) {
   haptic(); // participant names are the main tap target: ack the tap before the sheet opens
-  personSheet = { key: slotKey, name };
+  personSheet = { key: slotKey, name, period: 'year' };
   renderPersonSheet();
 }
 
@@ -991,6 +991,13 @@ function closePersonSheet() {
   const overlay = document.getElementById('personModal');
   if (overlay) overlay.classList.remove('open');
   document.body.classList.remove('modal-open');
+}
+
+function setPersonSheetPeriod(period) {
+  if (!personSheet) return;
+  haptic();
+  personSheet.period = period;
+  renderPersonSheet();
 }
 
 function renderPersonSheet() {
@@ -1043,6 +1050,30 @@ function renderPersonSheet() {
         waitlist entries do not have one.</p>
       </div>`;
 
+  const period = personSheet.period || 'year';
+  const stats = window.MemberStats && currentData
+    ? window.MemberStats.statsFor(currentData, { names: [name], id, period })
+    : null;
+  let attendanceBlock = '';
+  if (stats) {
+    const periods = [['week', 'Week'], ['month', 'Month'], ['year', 'Year'], ['all', 'All']];
+    const allTime = stats.period !== 'all' && stats.found
+      ? ` · All-time ${stats.allSessions} session${stats.allSessions === 1 ? '' : 's'} · ${window.MemberStats.hoursLabel(stats.allMinutes)}`
+      : '';
+    const missing = !stats.found ? ' · No attendance recorded yet' : '';
+    attendanceBlock = `<div class="person-attendance">
+      <div class="checkin-section-title"><span class="material-symbols-outlined">query_stats</span>Attendance</div>
+      <div class="attendance-periods" role="tablist" aria-label="Attendance period">
+        ${periods.map(([p, label]) => `<button type="button" class="attendance-period ${stats.period === p ? 'active' : ''}" data-person-period="${p}" role="tab" aria-selected="${stats.period === p}" onclick="setPersonSheetPeriod('${p}')">${label}</button>`).join('')}
+      </div>
+      <div class="attendance-stats">
+        <div class="attendance-stat"><b>${stats.sessions}</b><span>sessions</span></div>
+        <div class="attendance-stat"><b>${esc(window.MemberStats.hoursLabel(stats.minutes))}</b><span>hours</span></div>
+      </div>
+      <p class="attendance-note">${esc(stats.label)} · all events${esc(allTime)}${esc(missing)}</p>
+    </div>`;
+  }
+
   body.innerHTML = `
     <div class="person-head">
       <span class="person-avatar">${esc(initials || '?')}</span>
@@ -1051,7 +1082,7 @@ function renderPersonSheet() {
         ${statusChip}
       </div>
     </div>
-    ${idBlock}`;
+    ${idBlock}${attendanceBlock}`;
 
   overlay.classList.add('open');
   document.body.classList.add('modal-open');

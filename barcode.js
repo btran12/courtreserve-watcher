@@ -64,6 +64,99 @@
 
   window.Code128 = { modules: code128Modules, svg: barcodeSvg };
 
+  // ── Attendance period stats (shared by barcode.html and the participant sheet in app.js) ──
+  function parseDay(dateStr) {
+    const [y, m, d] = String(dateStr).split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d));
+  }
+  function addDays(dateStr, delta) {
+    const d = parseDay(dateStr);
+    d.setUTCDate(d.getUTCDate() + delta);
+    return d.toISOString().slice(0, 10);
+  }
+  function etNowKey() {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(new Date());
+    const o = {};
+    parts.forEach((p) => { o[p.type] = p.value; });
+    const hour = String(Number(o.hour) % 24).padStart(2, '0');
+    return `${o.year}-${o.month}-${o.day} ${hour}:${o.minute}`;
+  }
+  function periodWindow(nowKey, period) {
+    const today = String(nowKey).slice(0, 10);
+    const [y, m] = today.split('-').map(Number);
+    if (period === 'week') {
+      const dow = (parseDay(today).getUTCDay() + 6) % 7; // Monday = 0
+      return { from: addDays(today, -dow), to: today, label: 'This week' };
+    }
+    if (period === 'month') {
+      return { from: `${y}-${String(m).padStart(2, '0')}-01`, to: today, label: 'This month' };
+    }
+    if (period === 'year') {
+      return { from: `${y}-01-01`, to: today, label: 'This year' };
+    }
+    return { from: null, to: null, label: 'All time' };
+  }
+  function hoursLabel(minutes) {
+    const h = (Number(minutes) || 0) / 60;
+    if (!h) return '0h';
+    const rounded = Math.round(h * 10) / 10;
+    return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}h`;
+  }
+  // Sessions/hours for one member over a period, from the all-events roster in state.members.
+  function statsFor(data, { names = [], id = '', period = 'year' } = {}) {
+    const list = data && data.members && data.members.list;
+    if (!list) return null;
+    const norm = (v) => String(v || '')
+      .toLowerCase().replace(/[^a-z\s]/g, '').replace(/\s+/g, ' ').trim();
+    let member = null;
+    if (id) {
+      member = Object.values(list).find((m) => m && m.id && String(m.id) === String(id)) || null;
+    }
+    if (!member) {
+      for (const raw of names) {
+        if (!raw) continue;
+        if (list[raw]) { member = list[raw]; break; }
+        const target = norm(raw);
+        if (!target) continue;
+        member = Object.values(list).find((m) => m && norm(m.name || '') === target) || null;
+        if (member) break;
+      }
+    }
+    const nowKey = etNowKey();
+    const today = nowKey.slice(0, 10);
+    const win = periodWindow(nowKey, period);
+    let sessions = 0;
+    let minutes = 0;
+    if (member) {
+      if (period === 'all') {
+        sessions = Number(member.sessions) || 0;
+        minutes = Number(member.minutes) || 0;
+      } else {
+        for (const [date, bucket] of Object.entries(member.days || {})) {
+          if (!date || date > today) continue;
+          if (win.from && (date < win.from || date > win.to)) continue;
+          const s = Array.isArray(bucket) ? bucket[0] : (bucket && bucket.sessions);
+          const min = Array.isArray(bucket) ? bucket[1] : (bucket && bucket.minutes);
+          sessions += Number(s) || 0;
+          minutes += Number(min) || 0;
+        }
+      }
+    }
+    return {
+      found: !!member,
+      period,
+      label: win.label,
+      sessions,
+      minutes,
+      allSessions: member ? Number(member.sessions) || 0 : 0,
+      allMinutes: member ? Number(member.minutes) || 0 : 0,
+    };
+  }
+  window.MemberStats = { hoursLabel, statsFor, periodWindow, etNowKey };
+
   // ── Check-in barcode page ────────────────────────────────────────────────────
   // Shows the member id + barcode for the name saved in this browser (the same `crw_user_name`
   // the Watcher page writes). Details come straight from the public state.json.
@@ -91,6 +184,7 @@
     loading: true,
     cached: false,
     editing: false,
+    period: 'year',
   };
 
   const nameKey = (value) => String(value || '')
@@ -219,6 +313,27 @@
       <div class="checkin-events">${rows}</div>`;
   }
 
+  function attendanceHtml(data, names, id) {
+    if (!window.MemberStats) return '';
+    const periods = [['week', 'Week'], ['month', 'Month'], ['year', 'Year'], ['all', 'All']];
+    const stats = window.MemberStats.statsFor(data, { names, id, period: state.period });
+    if (!stats) return '';
+    const nowKey = window.MemberStats.etNowKey();
+    const allTime = stats.period !== 'all' && stats.found
+      ? ` · All-time ${stats.allSessions} session${stats.allSessions === 1 ? '' : 's'} · ${window.MemberStats.hoursLabel(stats.allMinutes)}`
+      : '';
+    const missing = !stats.found ? ' · No attendance recorded yet' : '';
+    return `<div class="checkin-section-title"><span class="material-symbols-outlined">query_stats</span>Attendance</div>
+      <div class="attendance-periods" role="tablist" aria-label="Attendance period">
+        ${periods.map(([p, label]) => `<button type="button" class="attendance-period ${state.period === p ? 'active' : ''}" data-period="${p}" role="tab" aria-selected="${state.period === p}" title="${esc(window.MemberStats.periodWindow(nowKey, p).label)}">${label}</button>`).join('')}
+      </div>
+      <div class="attendance-stats">
+        <div class="attendance-stat"><b>${stats.sessions}</b><span>sessions</span></div>
+        <div class="attendance-stat"><b>${esc(window.MemberStats.hoursLabel(stats.minutes))}</b><span>hours</span></div>
+      </div>
+      <p class="attendance-note">${esc(stats.label)} · all events${esc(allTime)}${esc(missing)}</p>`;
+  }
+
   function render() {
     updateStatus();
     if (!el.card) return;
@@ -276,6 +391,7 @@
           </button>
         </div>
       </div>${barcodeBlock(id)}` : emptyBarcodeHtml()}
+      ${attendanceHtml(state.data, [displayName, state.user], id)}
       ${sessions.length ? sessionsHtml(sessions) : (state.cached ? '' : `<p class="checkin-note">
         Nothing on the schedule matches “${esc(state.user)}”. Check that the name is exactly as it
         appears on CourtReserve, or refresh after the next scan.</p>`)}
@@ -334,7 +450,8 @@
   el.card.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button) return;
-    if (button.id === 'saveCheckinName') saveName();
+    if (button.dataset.period) { haptic(); state.period = button.dataset.period; render(); }
+    else if (button.id === 'saveCheckinName') saveName();
     else if (button.id === 'cancelCheckinName') { haptic(); state.editing = false; render(); }
     else if (button.id === 'changeName') { haptic(); state.editing = true; render(); }
     else if (button.id === 'copyMemberId') copyMemberId(button.dataset.id || '');
