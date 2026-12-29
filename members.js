@@ -165,6 +165,197 @@
     return byName;
   }
 
+  function formatHour(hour) {
+    const h = Number(hour);
+    if (!Number.isFinite(h)) return '';
+    const ap = h >= 12 ? 'PM' : 'AM';
+    return `${((h + 11) % 12) + 1} ${ap}`;
+  }
+
+  function weekStartStr(dateStr) {
+    const dow = (parseDateStr(dateStr).getUTCDay() + 6) % 7; // Monday = 0
+    return addDaysStr(dateStr, -dow);
+  }
+
+  function shortDate(dateStr) {
+    if (!dateStr) return '';
+    const d = new Date(`${dateStr}T12:00:00`);
+    if (Number.isNaN(d.getTime())) return dateStr;
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+
+  function weekRangeLabel(start) {
+    return `${shortDate(start)} – ${shortDate(addDaysStr(start, 6))}`;
+  }
+
+  // Most popular weekdays (all recorded events) and start hours (tracked slots) for the period,
+  // plus the top day/hour for each individual week. Future occurrences are excluded.
+  function popularTimes(data, period, nowKey) {
+    const members = (data && data.members) || {};
+    const attendance = (data && data.attendance) || {};
+    const window = periodWindow(nowKey, period);
+    const today = String(nowKey).slice(0, 10);
+    const inScope = (date) => !!date && date <= today
+      && (!window.from || (date >= window.from && date <= window.to));
+
+    const future = futureAttendance(members, nowKey);
+    const futureByDate = {};
+    for (const rec of Object.values(future)) {
+      for (const occ of rec.occurrences) {
+        futureByDate[occ.date] = (futureByDate[occ.date] || 0) + 1;
+      }
+    }
+    const rawByDate = {};
+    for (const m of Object.values(members.list || {})) {
+      for (const [date, bucket] of Object.entries((m && m.days) || {})) {
+        if (!date || date > today) continue;
+        const s = Array.isArray(bucket) ? bucket[0] : (bucket && bucket.sessions);
+        rawByDate[date] = (rawByDate[date] || 0) + num(s);
+      }
+    }
+    const dayCounts = {};
+    for (const [date, raw] of Object.entries(rawByDate)) {
+      const sessions = Math.max(0, raw - (futureByDate[date] || 0));
+      if (sessions > 0 && inScope(date)) dayCounts[date] = sessions;
+    }
+
+    const hourCounts = {};
+    const weeks = {};
+    const ensureWeek = (start) => weeks[start] || (weeks[start] = { days: {}, hours: {} });
+    for (const [date, sessions] of Object.entries(dayCounts)) {
+      const week = ensureWeek(weekStartStr(date));
+      week.days[date] = (week.days[date] || 0) + sessions;
+    }
+    for (const [key, slot] of Object.entries(attendance.slots || {})) {
+      if (!slot || !slot.date || !slot.time) continue;
+      const slotKey = `${slot.date} ${slot.time}`;
+      if (slotKey > nowKey || !inScope(slot.date)) continue;
+      const players = Object.keys(slot.people || {}).length;
+      if (!players) continue;
+      const hour = String(slot.time).split(':')[0].padStart(2, '0');
+      hourCounts[hour] = (hourCounts[hour] || 0) + players;
+      const week = ensureWeek(weekStartStr(slot.date));
+      week.hours[hour] = (week.hours[hour] || 0) + players;
+    }
+
+    const dayOrder = [1, 2, 3, 4, 5, 6, 0]; // Mon → Sun
+    const weekdayCounts = {};
+    for (const d of dayOrder) weekdayCounts[d] = 0;
+    for (const [date, sessions] of Object.entries(dayCounts)) {
+      const dow = parseDateStr(date).getUTCDay();
+      weekdayCounts[dow] = (weekdayCounts[dow] || 0) + sessions;
+    }
+    const dayRows = dayOrder.map((d) => ({ label: DAY_NAMES[d], count: weekdayCounts[d] }));
+    const hourRows = Object.keys(hourCounts)
+      .map((h) => ({ hour: Number(h), label: formatHour(h), count: hourCounts[h] }))
+      .sort((a, b) => a.hour - b.hour);
+
+    const topOf = (rows, key) => {
+      let best = null;
+      let bestIndex = -1;
+      rows.forEach((row, i) => {
+        if (!best || row[key] > best[key]) { best = row; bestIndex = i; }
+      });
+      return { best: best && best[key] > 0 ? best : null, index: bestIndex };
+    };
+    const topDay = topOf(dayRows, 'count');
+    const topHour = topOf(hourRows, 'count');
+
+    const weekRows = Object.keys(weeks).sort().reverse().map((start) => {
+      const week = weeks[start];
+      const dRows = Object.entries(week.days)
+        .map(([date, count]) => ({ label: DAY_NAMES[parseDateStr(date).getUTCDay()], count }));
+      const hRows = Object.entries(week.hours)
+        .map(([hour, count]) => ({ hour: Number(hour), label: formatHour(hour), count }));
+      const wd = topOf(dRows, 'count').best;
+      const wh = topOf(hRows, 'count').best;
+      return {
+        start,
+        label: weekRangeLabel(start),
+        topDay: wd,
+        topHour: wh,
+      };
+    });
+
+    return {
+      scopeLabel: window.label,
+      dayRows,
+      hourRows,
+      topDayIndex: topDay.index,
+      topHourIndex: topHour.index,
+      weeks: weekRows,
+    };
+  }
+
+  function renderPopularSection(data, period) {
+    const nowKey = etNowKey();
+    const pop = popularTimes(data, period, nowKey);
+    const hasDays = pop.dayRows.some((r) => r.count > 0);
+    const hasHours = pop.hourRows.length > 0;
+    if (!hasDays && !hasHours) return '';
+    const maxDay = Math.max(1, ...pop.dayRows.map((r) => r.count));
+    const maxHour = Math.max(1, ...pop.hourRows.map((r) => r.count));
+    const barPct = (count, max) => {
+      if (!count) return 0;
+      return Math.max(4, Math.round((count / max) * 100));
+    };
+    const dayRows = pop.dayRows.map((r, i) => `
+      <div class="popular-row${i === pop.topDayIndex ? ' top' : ''}">
+        <span class="popular-label">${esc(r.label)}</span>
+        <span class="popular-track"><span class="popular-fill" style="width:${barPct(r.count, maxDay)}%"></span></span>
+        <span class="popular-value">${r.count}</span>
+      </div>`).join('');
+    const hourRows = pop.hourRows.map((r, i) => `
+      <div class="popular-row${i === pop.topHourIndex ? ' top' : ''}">
+        <span class="popular-label">${esc(r.label)}</span>
+        <span class="popular-track"><span class="popular-fill" style="width:${barPct(r.count, maxHour)}%"></span></span>
+        <span class="popular-value">${r.count}</span>
+      </div>`).join('');
+    const topDay = pop.topDayIndex >= 0 && pop.dayRows[pop.topDayIndex].count > 0
+      ? pop.dayRows[pop.topDayIndex] : null;
+    const topHour = pop.topHourIndex >= 0 && pop.hourRows[pop.topHourIndex].count > 0
+      ? pop.hourRows[pop.topHourIndex] : null;
+    const weekRows = pop.weeks.map((w) => `
+      <div class="popular-week-row">
+        <span class="popular-week-label">${esc(w.label)}</span>
+        <span class="popular-week-cell"><small>Top day</small><b>${w.topDay ? `${esc(w.topDay.label)} · ${w.topDay.count}` : '—'}</b></span>
+        <span class="popular-week-cell"><small>Top hour</small><b>${w.topHour ? `${esc(w.topHour.label)} · ${w.topHour.count}` : '—'}</b></span>
+      </div>`).join('');
+    return `<section class="popular-card" aria-label="Most popular days and hours">
+      <div class="popular-head">
+        <div class="popular-title"><span class="material-symbols-outlined">insights</span>Most popular times</div>
+        <span class="popular-scope">${esc(pop.scopeLabel)}</span>
+      </div>
+      <div class="popular-grid">
+        <div class="popular-block">
+          <div class="popular-block-head">
+            <span class="popular-block-title">Popular days</span>
+            ${topDay ? `<span class="popular-top">${esc(topDay.label)} · ${topDay.count}</span>` : ''}
+          </div>
+          ${hasDays ? `<div class="popular-bars">${dayRows}</div>
+            <p class="popular-note">All events · sessions · ${esc(pop.scopeLabel.toLowerCase())}</p>`
+            : '<p class="popular-empty">No recorded events in this period.</p>'}
+        </div>
+        <div class="popular-block">
+          <div class="popular-block-head">
+            <span class="popular-block-title">Popular hours</span>
+            ${topHour ? `<span class="popular-top">${esc(topHour.label)} · ${topHour.count}</span>` : ''}
+          </div>
+          ${hasHours ? `<div class="popular-bars">${hourRows}</div>
+            <p class="popular-note">Tracked slots · players · ${esc(pop.scopeLabel.toLowerCase())}</p>`
+            : '<p class="popular-empty">No tracked slot attendance yet.</p>'}
+        </div>
+      </div>
+      ${weekRows ? `<div class="popular-weeks">
+        <div class="popular-block-head">
+          <span class="popular-block-title">Week by week</span>
+          <span class="popular-note">Most popular each week</span>
+        </div>
+        <div class="popular-weeks-list">${weekRows}</div>
+      </div>` : ''}
+    </section>`;
+  }
+
   function memberRows(members, trackedAll, period, nowKey) {
     const list = (members && members.list) || {};
     const window = periodWindow(nowKey, period);
@@ -405,7 +596,7 @@
     if (count) count.textContent = countLabel();
   }
 
-  function renderMembersTab() {
+  function renderMembersTab(popularHtml) {
     const d = state.data || {};
     const nowKey = etNowKey();
     const { rows } = activeRows();
@@ -423,6 +614,7 @@
         { value: String(sessions), label: 'Sessions', sub: `${periodLabel} · all hours` },
         { value: hoursLabel(minutes), label: 'Hours', sub: `${periodLabel} · all hours` },
       ])}
+      ${popularHtml}
       <p class="members-subtitle">
         <span class="material-symbols-outlined">groups</span>
         Every registered player seen in any CourtReserve event, all hours. ${esc(periodLabel)} sessions and hours include events that have started.
@@ -434,7 +626,7 @@
       <div id="membersList" class="member-list">${listHtml()}</div>`;
   }
 
-  function renderTrackedTab() {
+  function renderTrackedTab(popularHtml) {
     const nowKey = etNowKey();
     const d = state.data || {};
     const agg = aggregateTracked(d.attendance, state.period, state.year, nowKey);
@@ -455,6 +647,7 @@
         { value: hoursLabel(minutes), label: 'Hours', sub: 'Played' },
         { value: avgLabel, label: 'Avg / player', sub: 'Hours' },
       ])}
+      ${popularHtml}
       <p class="members-subtitle">
         <span class="material-symbols-outlined">schedule</span>
         Only the defined tracking window (${esc(formatTrackedWindow(state.data && state.data.attendance))}).
@@ -514,6 +707,7 @@
       ['all', 'All time'],
     ].map(([v, label]) => `<option value="${v}" ${state.period === v ? 'selected' : ''}>${label}</option>`).join('');
 
+    const popularHtml = renderPopularSection(d, state.period);
     el.content.innerHTML = `${offline}
       <div class="members-toolbar">
         <div class="members-tabs" role="tablist" aria-label="Member views">
@@ -539,7 +733,7 @@
           <select id="membersSort" class="member-select">${sortOptions}</select>
         </label>
       </div>
-      ${state.tab === 'members' ? renderMembersTab() : renderTrackedTab()}`;
+      ${state.tab === 'members' ? renderMembersTab(popularHtml) : renderTrackedTab(popularHtml)}`;
   }
 
   // Keep the last good payload so the page still renders with no connection.

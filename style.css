@@ -1828,6 +1828,143 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* -- Club: most popular days & hours --------------------------------------- */
+  .popular-card {
+    background: var(--md-surface);
+    border: 1px solid var(--md-outline);
+    border-radius: 14px;
+    box-shadow: var(--shadow-1);
+    padding: 12px;
+    margin: 0 0 12px;
+  }
+  .popular-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .popular-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--md-on-surface);
+  }
+  .popular-title .material-symbols-outlined { font-size: 18px; color: var(--md-primary); }
+  .popular-scope {
+    font-size: 0.64rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--md-on-surface-variant);
+    background: #eef4fc;
+    border: 1px solid #d6e2f3;
+    border-radius: 999px;
+    padding: 2px 8px;
+    white-space: nowrap;
+  }
+  .popular-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .popular-block { min-width: 0; }
+  .popular-block-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .popular-block-title {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--md-on-surface-variant);
+  }
+  .popular-top {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--md-primary-variant);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .popular-bars { display: flex; flex-direction: column; gap: 4px; }
+  .popular-row {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr) 34px;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.72rem;
+    color: var(--md-on-surface-variant);
+  }
+  .popular-row.top { color: var(--md-on-surface); font-weight: 700; }
+  .popular-label { white-space: nowrap; }
+  .popular-track {
+    height: 8px;
+    border-radius: 999px;
+    background: #eef1f6;
+    overflow: hidden;
+  }
+  .popular-fill {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: #90caf9;
+    transition: width 0.2s;
+  }
+  .popular-row.top .popular-fill { background: var(--md-primary); }
+  .popular-value { text-align: right; font-variant-numeric: tabular-nums; }
+  .popular-note { margin: 6px 0 0; font-size: 0.64rem; color: var(--md-on-surface-variant); }
+  .popular-empty { margin: 0; font-size: 0.72rem; color: var(--md-on-surface-variant); }
+  .popular-weeks {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid #eef1f6;
+  }
+  .popular-weeks-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 200px;
+    overflow: auto;
+  }
+  .popular-week-row {
+    display: grid;
+    grid-template-columns: minmax(92px, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    background: #f5f7fa;
+    font-size: 0.7rem;
+  }
+  .popular-week-label {
+    font-weight: 600;
+    color: var(--md-on-surface);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .popular-week-cell { display: flex; flex-direction: column; min-width: 0; }
+  .popular-week-cell small {
+    font-size: 0.56rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--md-on-surface-variant);
+  }
+  .popular-week-cell b {
+    font-size: 0.72rem;
+    color: var(--md-on-surface);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .members-subtitle {
     display: flex;
     align-items: flex-start;
@@ -1968,6 +2105,9 @@
     .member-name { font-size: 0.84rem; }
     .member-stat { min-width: 48px; padding: 4px 6px; }
     .member-stat b { font-size: 0.8rem; }
+    .popular-card { padding: 10px; }
+    .popular-grid { grid-template-columns: 1fr; gap: 12px; }
+    .popular-week-row { grid-template-columns: minmax(76px, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 6px; font-size: 0.66rem; }
   }
 
   /* ── Toast notifications ── */
