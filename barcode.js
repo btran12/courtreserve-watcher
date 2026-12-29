@@ -105,35 +105,64 @@
     const rounded = Math.round(h * 10) / 10;
     return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}h`;
   }
+  // Future occurrences are already folded into the roster totals by the watcher. Subtract them
+  // for display so upcoming/not-yet-started sessions never show up as played stats.
+  function futureAttendance(members, nowKey) {
+    const byName = {};
+    for (const occ of Object.values((members && members.occurrences) || {})) {
+      if (!occ || !occ.date) continue;
+      const occKey = `${occ.date} ${occ.time || '23:59'}`;
+      if (occKey <= nowKey) continue;
+      const durationMin = Number(occ.durationMin) > 0 ? Number(occ.durationMin) : 120;
+      for (const name of occ.people || []) {
+        if (!name) continue;
+        const rec = byName[name] || (byName[name] = { sessions: 0, minutes: 0, occurrences: [] });
+        rec.sessions += 1;
+        rec.minutes += durationMin;
+        rec.occurrences.push({ date: occ.date, time: occ.time || '23:59', durationMin });
+      }
+    }
+    return byName;
+  }
   // Sessions/hours for one member over a period, from the all-events roster in state.members.
   function statsFor(data, { names = [], id = '', period = 'year' } = {}) {
-    const list = data && data.members && data.members.list;
+    const members = data && data.members;
+    const list = members && members.list;
     if (!list) return null;
     const norm = (v) => String(v || '')
       .toLowerCase().replace(/[^a-z\s]/g, '').replace(/\s+/g, ' ').trim();
     let member = null;
+    let memberKey = '';
     if (id) {
-      member = Object.values(list).find((m) => m && m.id && String(m.id) === String(id)) || null;
+      const entry = Object.entries(list).find(([, m]) => m && m.id && String(m.id) === String(id));
+      if (entry) { memberKey = entry[0]; member = entry[1]; }
     }
     if (!member) {
       for (const raw of names) {
         if (!raw) continue;
-        if (list[raw]) { member = list[raw]; break; }
+        if (list[raw]) { memberKey = raw; member = list[raw]; break; }
         const target = norm(raw);
         if (!target) continue;
-        member = Object.values(list).find((m) => m && norm(m.name || '') === target) || null;
-        if (member) break;
+        const entry = Object.entries(list).find(([, m]) => m && norm(m.name || '') === target);
+        if (entry) { memberKey = entry[0]; member = entry[1]; break; }
       }
     }
     const nowKey = etNowKey();
     const today = nowKey.slice(0, 10);
     const win = periodWindow(nowKey, period);
+    const future = futureAttendance(members, nowKey);
+    const futKey = memberKey && future[memberKey] ? memberKey : (member && member.name && future[member.name] ? member.name : '');
+    const fut = futKey ? future[futKey] : null;
+    const rawAllSessions = member ? Number(member.sessions) || 0 : 0;
+    const rawAllMinutes = member ? Number(member.minutes) || 0 : 0;
+    const playedAllSessions = Math.max(0, rawAllSessions - (fut ? fut.sessions : 0));
+    const playedAllMinutes = Math.max(0, rawAllMinutes - (fut ? fut.minutes : 0));
     let sessions = 0;
     let minutes = 0;
     if (member) {
       if (period === 'all') {
-        sessions = Number(member.sessions) || 0;
-        minutes = Number(member.minutes) || 0;
+        sessions = playedAllSessions;
+        minutes = playedAllMinutes;
       } else {
         for (const [date, bucket] of Object.entries(member.days || {})) {
           if (!date || date > today) continue;
@@ -143,6 +172,13 @@
           sessions += Number(s) || 0;
           minutes += Number(min) || 0;
         }
+        for (const occ of (fut ? fut.occurrences : [])) {
+          if (win.from && (occ.date < win.from || occ.date > win.to)) continue;
+          sessions -= 1;
+          minutes -= occ.durationMin;
+        }
+        sessions = Math.max(0, sessions);
+        minutes = Math.max(0, minutes);
       }
     }
     return {
@@ -151,11 +187,11 @@
       label: win.label,
       sessions,
       minutes,
-      allSessions: member ? Number(member.sessions) || 0 : 0,
-      allMinutes: member ? Number(member.minutes) || 0 : 0,
+      allSessions: playedAllSessions,
+      allMinutes: playedAllMinutes,
     };
   }
-  window.MemberStats = { hoursLabel, statsFor, periodWindow, etNowKey };
+  window.MemberStats = { hoursLabel, statsFor, periodWindow, etNowKey, futureAttendance };
 
   // ── Check-in barcode page ────────────────────────────────────────────────────
   // Shows the member id + barcode for the name saved in this browser (the same `crw_user_name`

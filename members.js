@@ -145,42 +145,84 @@
     };
   }
 
+  // Upcoming occurrences are already folded into the watcher's tallies; collect them so the UI
+  // can subtract anything scheduled after `nowKey` (no future sessions/hours in played stats).
+  function futureAttendance(members, nowKey) {
+    const byName = {};
+    for (const occ of Object.values((members && members.occurrences) || {})) {
+      if (!occ || !occ.date) continue;
+      const occKey = `${occ.date} ${occ.time || '23:59'}`;
+      if (occKey <= nowKey) continue;
+      const durationMin = Number(occ.durationMin) > 0 ? Number(occ.durationMin) : 120;
+      for (const name of occ.people || []) {
+        if (!name) continue;
+        const rec = byName[name] || (byName[name] = { sessions: 0, minutes: 0, occurrences: [] });
+        rec.sessions += 1;
+        rec.minutes += durationMin;
+        rec.occurrences.push({ date: occ.date, durationMin });
+      }
+    }
+    return byName;
+  }
+
   function memberRows(members, trackedAll, period, nowKey) {
     const list = (members && members.list) || {};
     const window = periodWindow(nowKey, period);
     const today = String(nowKey).slice(0, 10);
+    const future = futureAttendance(members, nowKey);
     return Object.entries(list).map(([key, m]) => {
       const name = (m && m.name) || key;
       const tracked = trackedAll[name];
+      const fut = future[key] || (name !== key && future[name]) || { sessions: 0, minutes: 0, occurrences: [] };
+      const futureByDate = {};
+      for (const occ of fut.occurrences) {
+        const b = futureByDate[occ.date] || (futureByDate[occ.date] = { sessions: 0, minutes: 0 });
+        b.sessions += 1;
+        b.minutes += occ.durationMin;
+      }
+      const allSessions = Math.max(0, num(m && m.sessions) - fut.sessions);
+      const allMinutes = Math.max(0, num(m && m.minutes) - fut.minutes);
       let sessions = 0;
       let minutes = 0;
-      let lastDate = (m && m.lastDate) || '';
-      if (period === 'all') {
-        sessions = num(m && m.sessions);
-        minutes = num(m && m.minutes);
-      } else {
-        let periodLast = '';
-        for (const [date, bucket] of Object.entries((m && m.days) || {})) {
-          if (!date || date > today) continue;
-          if (window.from && (date < window.from || date > window.to)) continue;
-          const s = Array.isArray(bucket) ? bucket[0] : (bucket && bucket.sessions);
-          const min = Array.isArray(bucket) ? bucket[1] : (bucket && bucket.minutes);
-          sessions += num(s);
-          minutes += num(min);
-          if (!periodLast || date > periodLast) periodLast = date;
-        }
-        if (periodLast) lastDate = periodLast;
+      let periodLast = '';
+      let maxPlayedDay = '';
+      for (const [date, bucket] of Object.entries((m && m.days) || {})) {
+        if (!date || date > today) continue;
+        const s = Array.isArray(bucket) ? bucket[0] : (bucket && bucket.sessions);
+        const min = Array.isArray(bucket) ? bucket[1] : (bucket && bucket.minutes);
+        const sub = futureByDate[date];
+        const playedSessions = Math.max(0, num(s) - (sub ? sub.sessions : 0));
+        const playedMinutes = Math.max(0, num(min) - (sub ? sub.minutes : 0));
+        const played = playedSessions > 0 || playedMinutes > 0;
+        if (played && (!maxPlayedDay || date > maxPlayedDay)) maxPlayedDay = date;
+        if (period === 'all') continue;
+        if (window.from && (date < window.from || date > window.to)) continue;
+        sessions += playedSessions;
+        minutes += playedMinutes;
+        if (played && (!periodLast || date > periodLast)) periodLast = date;
       }
+      if (period === 'all') {
+        sessions = allSessions;
+        minutes = allMinutes;
+      }
+      // The stored lastDate may point at an upcoming registration; prefer the net played day.
+      let playedLast = maxPlayedDay;
+      if (!playedLast && m && m.lastDate && m.lastDate < today) playedLast = m.lastDate;
+      const lastDate = (period !== 'all' && periodLast) ? periodLast : playedLast;
+      const storedLast = (m && m.lastDate) || '';
+      const lastEvent = lastDate && storedLast === lastDate && storedLast <= today
+        ? ((m && m.lastEvent) || '')
+        : '';
       return {
         name,
         id: m && m.id ? String(m.id) : '',
         sessions,
         minutes,
-        allSessions: num(m && m.sessions),
-        allMinutes: num(m && m.minutes),
+        allSessions,
+        allMinutes,
         firstDate: (m && m.firstDate) || '',
         lastDate,
-        lastEvent: (m && m.lastEvent) || '',
+        lastEvent,
         guest: !!(m && m.guest) || /\(G\)$/.test(name),
         trackedSessions: tracked ? tracked.sessions : 0,
         trackedMinutes: tracked ? tracked.minutes : 0,
