@@ -2,7 +2,7 @@
 
 Automated 24/7 background scanner for CourtReserve event schedules and registrant lists. 
 
-It tracks evening events (Monday through Friday after 7:00 PM), monitors registrations and waitlists, logs roster changes (joins, leaves, waitlist promotions), and uploads state updates to AWS for real-time viewing.
+It tracks evening events (Monday through Friday after 7:00 PM), monitors registrations and waitlists, logs roster changes (joins, leaves, waitlist promotions), and uploads state updates to AWS for real-time viewing. It also keeps persistent year-to-date attendance for the defined tracking window and a running roster of every member seen in any calendar event (all hours).
 
 ---
 
@@ -59,6 +59,9 @@ It tracks evening events (Monday through Friday after 7:00 PM), monitors registr
 9. **Activity feed** (viewer, `activity.html` + `activity.js`): The change log is a standalone page in the page menu rather than a Day/Activity tab. It reads the same `state.json`, groups joins/leaves/promotions by day, and refreshes every minute (and when the tab becomes visible).
 10. **Haptic feedback** (`haptic.js`): A short vibration tick acknowledges taps — participant names (before the member-ID/barcode sheet opens), watch stars, copy buttons, day navigation, refresh, and page-menu links. `navigator.vibrate` is silently ignored on browsers without support (iOS Safari, desktops).
 11. **Offline cache** (viewer): Every successful `state.json` load is kept in `localStorage.crw_data_cache`. If a fetch fails — no connection, server down, flaky mobile data — the Watcher, Activity feed and Check-in barcode pages render that last good snapshot instead of an error, and the header switches to "Offline — showing cached data". Cached renders are read-only (no change alerts), and the next successful poll replaces them automatically. The service worker still serves the app shell offline, so the whole viewer opens without a network.
+12. **Members & attendance history** (`members.html` + `members.js`): The scanner also fetches participant details for every event on the calendar, not only the tracked evening slots.
+    - `state.attendance.slots` is a persistent per-slot ledger of registered players in the configured tracking window (`CONFIG.days` + `startAtOrAfterMinutes`), with their event duration. It survives snapshot pruning, so the **Tracked hours** tab can summarise sessions and hours per player by year. Only sessions that have started are counted; waitlist entries are excluded.
+    - `state.members.list` is a running list of every registered player seen in any event (all hours, including daytime events), with member id, first/last event date, all-time sessions/hours, per-day buckets (`days`, kept for the current and upcoming year) and last event. `state.members.occurrences` tracks the current scan window so cancellations update totals without double-counting reruns, then ages out as history stays in the list. The **All members** tab searches/sorts this complete roster (guests are tagged) and its **Period** selector (This week / This month / This year / All time) shows each member's sessions and hours for that period. The **Tracked hours** tab has the same period selector plus a year selector under All time for year-end summaries.
 
 ---
 

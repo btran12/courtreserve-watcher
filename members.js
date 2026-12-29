@@ -1,0 +1,603 @@
+/* CourtReserve Watcher — members page.
+ *
+ * Two views over the persistent history written by the watcher:
+ *   - All members : every registered player seen in ANY calendar event (all hours), a running list.
+ *   - Tracked hours: sessions + hours per player inside the configured tracking window
+ *                    (state.attendance), filterable by year for year-end summaries.
+ */
+(() => {
+  const page = document.getElementById('membersPage');
+  if (!page) return;
+
+  const DATA_URL = 'https://d22bq7zsasshul.cloudfront.net/courtreserve-watcher/state.json';
+  const src = new URLSearchParams(location.search).get('src') || DATA_URL;
+  const DATA_KEY = 'crw_data_cache'; // same key app.js writes, so either page can seed the other
+  const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+  const el = {
+    content: document.getElementById('membersContent'),
+    status: document.getElementById('membersStatus'),
+    refresh: document.getElementById('membersRefresh'),
+  };
+
+  const state = {
+    data: null,
+    loading: true,
+    error: '',
+    cached: false,
+    tab: 'members',      // 'members' | 'tracked'
+    period: 'year',      // 'week' | 'month' | 'year' | 'all'
+    year: null,          // 'all' or 'YYYY' (used when period is 'all')
+    sort: 'name-asc',
+    query: '',
+  };
+
+  function hoursLabel(minutes) {
+    const h = num(minutes) / 60;
+    if (!h) return '0h';
+    const rounded = Math.round(h * 10) / 10;
+    return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}h`;
+  }
+
+  function fmtDate(dateStr) {
+    if (!dateStr) return '';
+    const d = new Date(`${dateStr}T12:00:00`);
+    if (Number.isNaN(d.getTime())) return dateStr;
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+
+  function etNowKey() {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(new Date());
+    const o = {};
+    parts.forEach((p) => { o[p.type] = p.value; });
+    const hour = String(Number(o.hour) % 24).padStart(2, '0');
+    return `${o.year}-${o.month}-${o.day} ${hour}:${o.minute}`;
+  }
+
+  function parseDateStr(dateStr) {
+    const [y, m, d] = String(dateStr).split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d));
+  }
+
+  function addDaysStr(dateStr, delta) {
+    const d = parseDateStr(dateStr);
+    d.setUTCDate(d.getUTCDate() + delta);
+    return d.toISOString().slice(0, 10);
+  }
+
+  // Current week (Mon–Sun), month or year in the club's timezone, up to today.
+  function periodWindow(nowKey, period) {
+    const today = String(nowKey).slice(0, 10);
+    const [y, m] = today.split('-').map(Number);
+    if (period === 'week') {
+      const dow = (parseDateStr(today).getUTCDay() + 6) % 7; // Monday = 0
+      return { from: addDaysStr(today, -dow), to: today, label: 'This week' };
+    }
+    if (period === 'month') {
+      return { from: `${y}-${String(m).padStart(2, '0')}-01`, to: today, label: 'This month' };
+    }
+    if (period === 'year') {
+      return { from: `${y}-01-01`, to: today, label: 'This year' };
+    }
+    return { from: null, to: null, label: 'All time' };
+  }
+
+  function formatTrackedWindow(attendance) {
+    const days = Array.isArray(attendance && attendance.days) ? attendance.days : [1, 2, 3, 4, 5];
+    const start = Number.isFinite(Number(attendance && attendance.startAtOrAfterMinutes))
+      ? Number(attendance.startAtOrAfterMinutes)
+      : 19 * 60;
+    const sortedDays = [...new Set(days)].sort((a, b) => a - b);
+    let dayLabel = sortedDays.map((d) => DAY_NAMES[d]).filter(Boolean).join(', ');
+    if (sortedDays.length > 2 && sortedDays.every((d, i) => i === 0 || d === sortedDays[i - 1] + 1)) {
+      dayLabel = `${DAY_NAMES[sortedDays[0]]}–${DAY_NAMES[sortedDays[sortedDays.length - 1]]}`;
+    }
+    const h24 = Math.floor(start / 60);
+    const m = start % 60;
+    const ap = h24 >= 12 ? 'PM' : 'AM';
+    const timeLabel = `${((h24 + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${ap}`;
+    return `${dayLabel || 'Configured days'} · ${timeLabel}+`;
+  }
+
+  // Aggregate state.attendance (tracked-window slots) per player for a period/year.
+  // Only sessions whose start time has arrived are counted (played, not just registered).
+  function aggregateTracked(attendance, period = 'all', year = 'all', nowKey = etNowKey()) {
+    const slots = (attendance && attendance.slots) || {};
+    const players = {};
+    const years = new Set();
+    const window = periodWindow(nowKey, period);
+    for (const [key, slot] of Object.entries(slots)) {
+      if (!slot || !slot.date || !slot.time) continue;
+      const yearStr = String(slot.date).slice(0, 4);
+      if (yearStr) years.add(yearStr);
+      const slotKey = `${slot.date} ${slot.time}`;
+      if (slotKey > nowKey) continue;
+      if (period === 'all') {
+        if (year && year !== 'all' && yearStr !== year) continue;
+      } else if (window.from && (slot.date < window.from || slot.date > window.to)) {
+        continue;
+      }
+      for (const [name, p] of Object.entries(slot.people || {})) {
+        if (!name || !p) continue;
+        const rec = players[name] || (players[name] = {
+          name, id: null, sessions: 0, minutes: 0, lastDate: '', events: [],
+        });
+        if (p.id && !rec.id) rec.id = String(p.id);
+        if (!rec.lastDate || slot.date > rec.lastDate) rec.lastDate = slot.date;
+        for (const ev of p.events || []) {
+          if (ev && !rec.events.includes(ev)) rec.events.push(ev);
+        }
+        rec.sessions += 1;
+        rec.minutes += num(p.minutes);
+      }
+    }
+    return {
+      players,
+      years: [...years].sort((a, b) => b.localeCompare(a)),
+      nowKey,
+      currentYear: String(nowKey).slice(0, 4),
+    };
+  }
+
+  function memberRows(members, trackedAll, period, nowKey) {
+    const list = (members && members.list) || {};
+    const window = periodWindow(nowKey, period);
+    const today = String(nowKey).slice(0, 10);
+    return Object.entries(list).map(([key, m]) => {
+      const name = (m && m.name) || key;
+      const tracked = trackedAll[name];
+      let sessions = 0;
+      let minutes = 0;
+      let lastDate = (m && m.lastDate) || '';
+      if (period === 'all') {
+        sessions = num(m && m.sessions);
+        minutes = num(m && m.minutes);
+      } else {
+        let periodLast = '';
+        for (const [date, bucket] of Object.entries((m && m.days) || {})) {
+          if (!date || date > today) continue;
+          if (window.from && (date < window.from || date > window.to)) continue;
+          const s = Array.isArray(bucket) ? bucket[0] : (bucket && bucket.sessions);
+          const min = Array.isArray(bucket) ? bucket[1] : (bucket && bucket.minutes);
+          sessions += num(s);
+          minutes += num(min);
+          if (!periodLast || date > periodLast) periodLast = date;
+        }
+        if (periodLast) lastDate = periodLast;
+      }
+      return {
+        name,
+        id: m && m.id ? String(m.id) : '',
+        sessions,
+        minutes,
+        allSessions: num(m && m.sessions),
+        allMinutes: num(m && m.minutes),
+        firstDate: (m && m.firstDate) || '',
+        lastDate,
+        lastEvent: (m && m.lastEvent) || '',
+        guest: !!(m && m.guest) || /\(G\)$/.test(name),
+        trackedSessions: tracked ? tracked.sessions : 0,
+        trackedMinutes: tracked ? tracked.minutes : 0,
+      };
+    }).filter((r) => r.name);
+  }
+
+  function trackedRows(agg, memberById) {
+    return Object.values(agg.players).map((p) => ({
+      name: p.name,
+      id: p.id || (memberById && memberById[p.name]) || '',
+      sessions: p.sessions,
+      minutes: p.minutes,
+      lastDate: p.lastDate,
+      events: p.events,
+    })).filter((r) => r.sessions > 0);
+  }
+
+  function sortRows(rows, sort) {
+    const byName = (a, b) => a.name.localeCompare(b.name);
+    const copy = [...rows];
+    switch (sort) {
+      case 'sessions-desc':
+        return copy.sort((a, b) => b.sessions - a.sessions || b.minutes - a.minutes || byName(a, b));
+      case 'hours-desc':
+        return copy.sort((a, b) => b.minutes - a.minutes || b.sessions - a.sessions || byName(a, b));
+      case 'recent-desc':
+        return copy.sort((a, b) => String(b.lastDate).localeCompare(String(a.lastDate)) || byName(a, b));
+      case 'name-desc':
+        return copy.sort((a, b) => byName(b, a));
+      default:
+        return copy.sort(byName);
+    }
+  }
+
+  function matchesQuery(row, query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    if (row.name.toLowerCase().includes(q)) return true;
+    if (row.id && row.id.toLowerCase().includes(q)) return true;
+    return false;
+  }
+
+  function statsHtml(cards) {
+    return `<div class="member-stats-grid">${cards.map((c) => `
+      <div class="member-summary-card">
+        <span class="member-summary-value">${esc(c.value)}</span>
+        <span class="member-summary-label">${esc(c.label)}</span>
+        ${c.sub ? `<span class="member-summary-sub">${esc(c.sub)}</span>` : ''}
+      </div>`).join('')}</div>`;
+  }
+
+  function metaLine(parts) {
+    return parts.filter(Boolean).map(esc).join(' · ');
+  }
+
+  function memberRowHtml(r) {
+    const initials = r.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+    const metaParts = [
+      r.id ? `ID ${r.id}` : '',
+      r.lastDate ? `Last ${fmtDate(r.lastDate)}` : '',
+      r.trackedSessions ? `Evening: ${r.trackedSessions} sess · ${hoursLabel(r.trackedMinutes)}` : '',
+    ];
+    if (state.period !== 'all' && (r.allSessions || r.allMinutes)) {
+      metaParts.push(`All-time: ${r.allSessions} sess · ${hoursLabel(r.allMinutes)}`);
+    }
+    const meta = metaLine(metaParts);
+    const eventText = r.lastEvent ? `<span class="member-event" title="${esc(r.lastEvent)}">${esc(r.lastEvent)}</span>` : '';
+    return `<div class="member-row">
+      <div class="member-main">
+        <span class="member-avatar">${esc(initials || '?')}</span>
+        <div class="member-text">
+          <div class="member-name">${esc(r.name)}${r.guest ? ' <span class="member-badge guest">Guest</span>' : ''}</div>
+          ${meta ? `<div class="member-meta">${esc(meta)}</div>` : ''}
+          ${eventText}
+        </div>
+      </div>
+      <div class="member-stats">
+        <div class="member-stat"><b>${r.sessions}</b><span>sessions</span></div>
+        <div class="member-stat"><b>${hoursLabel(r.minutes)}</b><span>hours</span></div>
+      </div>
+    </div>`;
+  }
+
+  function trackedRowHtml(r) {
+    const initials = r.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+    const meta = metaLine([
+      r.id ? `ID ${r.id}` : '',
+      r.lastDate ? `Last ${fmtDate(r.lastDate)}` : '',
+    ]);
+    const events = (r.events || []).join(' / ');
+    const eventText = events
+      ? `<span class="member-event" title="${esc(events)}">${esc(events)}</span>`
+      : '';
+    return `<div class="member-row">
+      <div class="member-main">
+        <span class="member-avatar">${esc(initials || '?')}</span>
+        <div class="member-text">
+          <div class="member-name">${esc(r.name)}</div>
+          ${meta ? `<div class="member-meta">${esc(meta)}</div>` : ''}
+          ${eventText}
+        </div>
+      </div>
+      <div class="member-stats">
+        <div class="member-stat"><b>${r.sessions}</b><span>sessions</span></div>
+        <div class="member-stat"><b>${hoursLabel(r.minutes)}</b><span>hours</span></div>
+      </div>
+    </div>`;
+  }
+
+  // Rows for the active tab, before search/sort are applied to the list.
+  function activeRows() {
+    const d = state.data || {};
+    const nowKey = etNowKey();
+    const agg = aggregateTracked(d.attendance, state.period, state.year, nowKey);
+    const memberById = {};
+    for (const m of Object.values((d.members && d.members.list) || {})) {
+      if (m && m.name && m.id) memberById[m.name] = String(m.id);
+    }
+    if (state.tab === 'tracked') {
+      return { agg, rows: trackedRows(agg, memberById) };
+    }
+    const trackedAgg = aggregateTracked(d.attendance, 'all', 'all', nowKey);
+    const trackedAll = {};
+    for (const [name, p] of Object.entries(trackedAgg.players)) {
+      trackedAll[name] = { sessions: p.sessions, minutes: p.minutes };
+    }
+    return { agg: trackedAgg, rows: memberRows(d.members, trackedAll, state.period, nowKey) };
+  }
+
+  function listHtml() {
+    const d = state.data || {};
+    const { rows } = activeRows();
+    const filtered = sortRows(rows.filter((r) => matchesQuery(r, state.query)), state.sort);
+    if (!filtered.length) {
+      if (state.query.trim()) {
+        return `<div class="member-empty">
+          <span class="material-symbols-outlined">search_off</span>
+          <p>No players match “${esc(state.query.trim())}”.</p>
+        </div>`;
+      }
+      if (state.tab === 'tracked' && !(d.attendance && d.attendance.slots && Object.keys(d.attendance.slots).length)) {
+        return `<div class="member-empty">
+          <span class="material-symbols-outlined">schedule</span>
+          <p>No tracked attendance history yet. The next watcher run will start building it.</p>
+        </div>`;
+      }
+      if (state.tab === 'members' && !(d.members && d.members.list && Object.keys(d.members.list).length)) {
+        return `<div class="member-empty">
+          <span class="material-symbols-outlined">groups</span>
+          <p>The member list will appear after the next watcher run.</p>
+        </div>`;
+      }
+      const periodLabel = periodWindow(etNowKey(), state.period).label;
+      return `<div class="member-empty">
+        <span class="material-symbols-outlined">event_busy</span>
+        <p>${state.tab === 'tracked'
+          ? `No tracked sessions played ${esc(periodLabel.toLowerCase())}${state.period === 'all' && state.year !== 'all' ? ` in ${esc(state.year)}` : ''} yet.`
+          : `No sessions or hours recorded ${esc(periodLabel.toLowerCase())}.`}</p>
+      </div>`;
+    }
+    const rowHtml = state.tab === 'tracked' ? trackedRowHtml : memberRowHtml;
+    return filtered.map(rowHtml).join('');
+  }
+
+  function countLabel() {
+    const { rows } = activeRows();
+    const filtered = rows.filter((r) => matchesQuery(r, state.query)).length;
+    const total = rows.length;
+    if (state.query.trim() || filtered !== total) {
+      return `Showing ${filtered} of ${total} player${total === 1 ? '' : 's'}`;
+    }
+    return `${total} player${total === 1 ? '' : 's'}`;
+  }
+
+  function updateList() {
+    const list = document.getElementById('membersList');
+    const count = document.getElementById('membersCount');
+    if (list) list.innerHTML = listHtml();
+    if (count) count.textContent = countLabel();
+  }
+
+  function renderMembersTab() {
+    const d = state.data || {};
+    const nowKey = etNowKey();
+    const { rows } = activeRows();
+    const periodLabel = periodWindow(nowKey, state.period).label;
+    const members = rows.filter((r) => !r.guest);
+    const guests = rows.length - members.length;
+    const active = rows.filter((r) => r.sessions > 0).length;
+    const sessions = rows.reduce((n, r) => n + r.sessions, 0);
+    const minutes = rows.reduce((n, r) => n + r.minutes, 0);
+    const emptyPeriod = state.period !== 'all' && rows.some((r) => r.allSessions > 0) && !sessions;
+    return `
+      ${statsHtml([
+        { value: String(members.length), label: 'Members', sub: guests ? `+${guests} guest${guests === 1 ? '' : 's'}` : 'All events' },
+        { value: String(active), label: 'Active players', sub: periodLabel },
+        { value: String(sessions), label: 'Sessions', sub: `${periodLabel} · all hours` },
+        { value: hoursLabel(minutes), label: 'Hours', sub: `${periodLabel} · all hours` },
+      ])}
+      <p class="members-subtitle">
+        <span class="material-symbols-outlined">groups</span>
+        Every registered player seen in any CourtReserve event, all hours. ${esc(periodLabel)} sessions and hours include events that have started.
+        ${emptyPeriod ? ' Period totals start building from the next watcher run.' : ''}
+      </p>
+      <div class="member-list-header">
+        <span id="membersCount" class="member-count">${esc(countLabel())}</span>
+      </div>
+      <div id="membersList" class="member-list">${listHtml()}</div>`;
+  }
+
+  function renderTrackedTab() {
+    const nowKey = etNowKey();
+    const d = state.data || {};
+    const agg = aggregateTracked(d.attendance, state.period, state.year, nowKey);
+    const rows = trackedRows(agg, {});
+    const sessions = rows.reduce((n, r) => n + r.sessions, 0);
+    const minutes = rows.reduce((n, r) => n + r.minutes, 0);
+    const avg = rows.length ? minutes / rows.length / 60 : 0;
+    const avgLabel = avg ? `${Math.round(avg * 10) / 10}h` : '0h';
+    const years = agg.years.length ? agg.years : [agg.currentYear];
+    const periodLabel = periodWindow(nowKey, state.period).label;
+    const scopeLabel = state.period === 'all'
+      ? (state.year === 'all' ? 'All years' : state.year)
+      : periodLabel;
+    return `
+      ${statsHtml([
+        { value: String(rows.length), label: 'Players', sub: scopeLabel },
+        { value: String(sessions), label: 'Sessions', sub: 'Played' },
+        { value: hoursLabel(minutes), label: 'Hours', sub: 'Played' },
+        { value: avgLabel, label: 'Avg / player', sub: 'Hours' },
+      ])}
+      <p class="members-subtitle">
+        <span class="material-symbols-outlined">schedule</span>
+        Only the defined tracking window (${esc(formatTrackedWindow(state.data && state.data.attendance))}).
+        Waitlist entries are excluded; hours use each event's scheduled length. Sessions count once they have started.
+      </p>
+      ${state.period === 'all' ? `<div class="member-controls-row">
+        <label class="member-select-wrap">
+          <span>Year</span>
+          <select id="membersYear" class="member-select">
+            ${years.map((y) => `<option value="${esc(y)}" ${state.year === y ? 'selected' : ''}>${esc(y)}</option>`).join('')}
+            <option value="all" ${state.year === 'all' ? 'selected' : ''}>All years</option>
+          </select>
+        </label>
+      </div>` : ''}
+      <div class="member-list-header">
+        <span id="membersCount" class="member-count">${esc(countLabel())}</span>
+      </div>
+      <div id="membersList" class="member-list">${listHtml()}</div>`;
+  }
+
+  function render() {
+    updateStatus();
+    if (!el.content) return;
+    if (state.loading && !state.data) {
+      el.content.innerHTML = `<div class="checkin-loading">
+        <span class="material-symbols-outlined">progress_activity</span>
+        Loading members…
+      </div>`;
+      return;
+    }
+    if (state.error && !state.data) {
+      el.content.innerHTML = `<div class="err">Failed to load members: ${esc(state.error)}. Use the refresh button to try again.</div>`;
+      return;
+    }
+
+    const d = state.data || {};
+    const nowKey = etNowKey();
+    const probe = aggregateTracked(d.attendance, 'all', 'all', nowKey);
+    const years = probe.years.length ? probe.years : [probe.currentYear];
+    if (state.year == null || (state.year !== 'all' && !years.includes(state.year))) {
+      state.year = years.includes(probe.currentYear) ? probe.currentYear : (years[0] || 'all');
+    }
+    const offline = state.cached
+      ? '<p class="checkin-note checkin-offline"><span class="material-symbols-outlined">cloud_off</span> Offline — showing your last saved data.</p>'
+      : '';
+    const sortOptions = [
+      ['name-asc', 'Name A–Z'],
+      ['name-desc', 'Name Z–A'],
+      ['sessions-desc', 'Most sessions'],
+      ['hours-desc', 'Most hours'],
+      ['recent-desc', 'Most recent'],
+    ].map(([v, label]) => `<option value="${v}" ${state.sort === v ? 'selected' : ''}>${label}</option>`).join('');
+    const periodOptions = [
+      ['week', 'This week'],
+      ['month', 'This month'],
+      ['year', 'This year'],
+      ['all', 'All time'],
+    ].map(([v, label]) => `<option value="${v}" ${state.period === v ? 'selected' : ''}>${label}</option>`).join('');
+
+    el.content.innerHTML = `${offline}
+      <div class="members-toolbar">
+        <div class="members-tabs" role="tablist" aria-label="Member views">
+          <button type="button" class="members-tab ${state.tab === 'members' ? 'active' : ''}" data-tab="members" role="tab" aria-selected="${state.tab === 'members'}">
+            <span class="material-symbols-outlined">groups</span> All members
+          </button>
+          <button type="button" class="members-tab ${state.tab === 'tracked' ? 'active' : ''}" data-tab="tracked" role="tab" aria-selected="${state.tab === 'tracked'}">
+            <span class="material-symbols-outlined">query_stats</span> Tracked hours
+          </button>
+        </div>
+      </div>
+      <div class="members-filters">
+        <label class="member-search-wrap">
+          <span class="material-symbols-outlined">search</span>
+          <input id="membersSearch" class="member-search" type="search" placeholder="Search name or member ID…" value="${esc(state.query)}" autocomplete="off">
+        </label>
+        <label class="member-select-wrap">
+          <span>Period</span>
+          <select id="membersPeriod" class="member-select">${periodOptions}</select>
+        </label>
+        <label class="member-select-wrap">
+          <span>Sort</span>
+          <select id="membersSort" class="member-select">${sortOptions}</select>
+        </label>
+      </div>
+      ${state.tab === 'members' ? renderMembersTab() : renderTrackedTab()}`;
+  }
+
+  // Keep the last good payload so the page still renders with no connection.
+  let lastCachedUpdated = null;
+  function saveDataCache(d) {
+    const updated = d && (d.updated || d.lastRun || d.uploadedAt);
+    if (updated && updated === lastCachedUpdated) return;
+    try {
+      localStorage.setItem(DATA_KEY, JSON.stringify({ ts: Date.now(), data: d }));
+      lastCachedUpdated = updated;
+    } catch { /* private mode */ }
+  }
+  function readDataCache() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(DATA_KEY) || 'null');
+      return parsed && parsed.data ? parsed : null;
+    } catch { return null; }
+  }
+
+  function updateStatus() {
+    if (!el.status) return;
+    const ts = state.data && (state.data.updated || state.data.lastRun || state.data.uploadedAt);
+    const time = ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    if (state.cached) {
+      el.status.innerHTML = `<span class="material-symbols-outlined" style="font-size:12px">cloud_off</span> Offline — cached${time ? ` from ${time}` : ''}`;
+      return;
+    }
+    el.status.innerHTML = ts
+      ? `<span class="material-symbols-outlined" style="font-size:12px">check_circle</span> Updated ${time}`
+      : '';
+  }
+
+  async function load() {
+    el.refresh?.classList.add('spinning');
+    state.loading = true;
+    if (!state.data) state.error = '';
+    try {
+      const r = await fetch(`${src}${src.includes('?') ? '&' : '?'}t=${Date.now()}`, { cache: 'no-store' });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      state.data = await r.json();
+      state.error = '';
+      state.cached = false;
+      saveDataCache(state.data);
+      updateStatus();
+    } catch (e) {
+      if (state.data) {
+        state.cached = true;
+      } else {
+        const saved = readDataCache();
+        if (saved) {
+          state.data = saved.data;
+          state.cached = true;
+          state.error = '';
+        } else {
+          state.error = (e && e.message) || 'request failed';
+        }
+      }
+    } finally {
+      state.loading = false;
+      el.refresh?.classList.remove('spinning');
+      render();
+    }
+  }
+
+  // Event delegation: controls are re-rendered, so listeners live on the page container.
+  page.addEventListener('click', (event) => {
+    const tab = event.target.closest('[data-tab]');
+    if (!tab) return;
+    haptic();
+    state.tab = tab.dataset.tab === 'tracked' ? 'tracked' : 'members';
+    state.query = '';
+    render();
+  });
+  page.addEventListener('input', (event) => {
+    if (event.target && event.target.id === 'membersSearch') {
+      state.query = event.target.value;
+      updateList();
+    }
+  });
+  page.addEventListener('change', (event) => {
+    const target = event.target;
+    if (!target) return;
+    if (target.id === 'membersPeriod') {
+      state.period = target.value;
+      render();
+    } else if (target.id === 'membersYear') {
+      state.year = target.value;
+      render();
+    } else if (target.id === 'membersSort') {
+      state.sort = target.value;
+      updateList();
+    }
+  });
+
+  el.refresh?.addEventListener('click', () => {
+    haptic();
+    load();
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  setInterval(load, 60000);
+  render();
+  load();
+})();

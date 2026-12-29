@@ -86,6 +86,37 @@ function buildSlots(events, now) {
   return [...slots.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
 
+function parseEventOccurrences(events) {
+  const seen = new Set();
+  const occurrences = [];
+  for (const ev of events) {
+    if (seen.has(ev.ReservationId)) continue;
+    seen.add(ev.ReservationId);
+    const start = parseMsDate(ev.Start);
+    const end = parseMsDate(ev.End);
+    if (!start) continue;
+    const p = zonedParts(start, ev.TimeZone || 'America/New_York');
+    occurrences.push({
+      isLeague: !!ev.IsLeague,
+      tournamentId: ev.TournamentId || null,
+      date: p.dateStr,
+      time: p.timeStr,
+      dow: p.dow,
+      minutes: p.minutes,
+      startMs: start.getTime(),
+      endMs: end ? end.getTime() : null,
+      number: ev.Number,
+      name: clean(ev.EventName || ev.Title),
+      signed: ev.SignedMembers || 0,
+      wait: ev.WaitListCount || 0,
+      capacity: ev.Capacity || ev.MaxMembers || ev.MaxParticipants || ev.MaxMembersOnEvent || ev.TotalSpots || ev.MaxCapacity || null,
+      spotsRemaining: ev.SpotsRemaining ?? ev.AvailableSpots ?? ev.OpenSpots ?? ev.SpotsAvailable ?? null,
+      durationMin: end ? Math.round((end - start) / 60000) : null,
+    });
+  }
+  return occurrences;
+}
+
 function mergePeople(perEvent) {
   const people = {};
   for (const { eventName, reg, wait } of perEvent) {
@@ -140,6 +171,217 @@ function diffSlot(oldPeople, newPeople) {
     else if (o.status === 'reg' && n.status === 'wait') changes.push({ type: 'demoted', name, ev });
   }
   return changes;
+}
+
+// ── Persistent member history ────────────────────────────────────────────────
+// Kept alongside the pruned snapshots so year-end attendance and the complete club roster
+// survive snapshot retention. See aws/index.mjs for the schema.
+const DEFAULT_EVENT_MINUTES = 120;
+
+function isGuestName(name) {
+  return /\(G\)$/.test(String(name || '').trim());
+}
+
+function occurrenceKey(occ) {
+  return `${occ.date} ${occ.time} ${occ.number || occ.name}`;
+}
+
+function localDateKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function rosterNames(list) {
+  const out = [];
+  const seen = new Set();
+  for (const entry of list || []) {
+    const name = typeof entry === 'string' ? entry : entry && entry.name;
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push(name);
+  }
+  return out;
+}
+
+function attendanceEntryFromSnapshot(snapshot, ts) {
+  const people = {};
+  for (const ev of (snapshot && snapshot.events) || []) {
+    if (!ev) continue;
+    const duration = Number(ev.durationMin) > 0 ? Number(ev.durationMin) : DEFAULT_EVENT_MINUTES;
+    for (const name of ev.reg || []) {
+      if (!name) continue;
+      const p = people[name] || (people[name] = { minutes: 0, events: [], id: null });
+      if (ev.name && !p.events.includes(ev.name)) p.events.push(ev.name);
+      if (duration > p.minutes) p.minutes = duration;
+    }
+  }
+  for (const [name, person] of Object.entries((snapshot && snapshot.people) || {})) {
+    const p = people[name];
+    if (p && person && person.id && !p.id) p.id = String(person.id);
+  }
+  return { date: snapshot.date, time: snapshot.time, updated: ts, people };
+}
+
+function ensureAttendanceSeeded(attendance, snapshots, ts) {
+  const out = attendance && typeof attendance === 'object' && attendance.slots
+    ? { ...attendance, slots: { ...attendance.slots } }
+    : { updated: ts, days: CONFIG.days.slice(), startAtOrAfterMinutes: CONFIG.startAtOrAfterMinutes, slots: {} };
+  out.days = CONFIG.days.slice();
+  out.startAtOrAfterMinutes = CONFIG.startAtOrAfterMinutes;
+  for (const [key, snap] of Object.entries(snapshots || {})) {
+    if (!snap || out.slots[key]) continue;
+    const entry = attendanceEntryFromSnapshot(snap, ts);
+    if (Object.keys(entry.people).length) out.slots[key] = entry;
+  }
+  return out;
+}
+
+function updateAttendanceSlots(attendance, snapshots, slotKeys, ts) {
+  const out = ensureAttendanceSeeded(attendance, {}, ts);
+  for (const key of slotKeys) {
+    const snap = snapshots[key];
+    if (!snap) continue;
+    const entry = attendanceEntryFromSnapshot(snap, ts);
+    if (Object.keys(entry.people).length) out.slots[key] = entry;
+    else delete out.slots[key];
+  }
+  out.updated = ts;
+  return out;
+}
+
+function ensureMember(list, name, ts) {
+  let m = list[name];
+  if (!m) {
+    m = list[name] = {
+      name,
+      id: null,
+      firstSeen: ts,
+      lastSeen: ts,
+      firstDate: null,
+      lastDate: null,
+      sessions: 0,
+      minutes: 0,
+      lastEvent: '',
+      guest: isGuestName(name),
+      days: {},
+    };
+  }
+  if (!m.days || typeof m.days !== 'object') m.days = {};
+  return m;
+}
+
+function bumpMemberDay(member, date, sessionDelta, minuteDelta) {
+  if (!date) return;
+  if (!member.days || typeof member.days !== 'object') member.days = {};
+  const day = member.days[date];
+  const cur = Array.isArray(day) ? day : [Number(day && day.sessions) || 0, Number(day && day.minutes) || 0];
+  const sessions = Math.max(0, cur[0] + sessionDelta);
+  const minutes = Math.max(0, cur[1] + minuteDelta);
+  if (!sessions && !minutes) delete member.days[date];
+  else member.days[date] = [sessions, minutes];
+}
+
+function applyOccurrenceDelta(list, prevOcc, nextOcc, idsByName, ts) {
+  const prevPeople = new Set((prevOcc && prevOcc.people) || []);
+  const nextPeople = new Set((nextOcc && nextOcc.people) || []);
+  for (const name of prevPeople) {
+    if (nextPeople.has(name)) continue;
+    const m = list[name];
+    if (!m) continue;
+    const duration = Number(prevOcc.durationMin) || DEFAULT_EVENT_MINUTES;
+    m.sessions = Math.max(0, (m.sessions || 0) - 1);
+    m.minutes = Math.max(0, (m.minutes || 0) - duration);
+    bumpMemberDay(m, prevOcc.date, -1, -duration);
+  }
+  for (const name of nextPeople) {
+    const added = !prevPeople.has(name);
+    const m = ensureMember(list, name, ts);
+    const id = idsByName && idsByName.get(name);
+    if (id) m.id = String(id);
+    if (!added) continue;
+    const duration = Number(nextOcc.durationMin) > 0 ? Number(nextOcc.durationMin) : DEFAULT_EVENT_MINUTES;
+    m.sessions = (m.sessions || 0) + 1;
+    m.minutes = (m.minutes || 0) + duration;
+    bumpMemberDay(m, nextOcc.date, 1, duration);
+    if (!m.firstDate || nextOcc.date < m.firstDate) m.firstDate = nextOcc.date;
+    if (!m.lastDate || nextOcc.date >= m.lastDate) {
+      m.lastDate = nextOcc.date;
+      m.lastEvent = nextOcc.name || '';
+    }
+    m.lastSeen = ts;
+  }
+}
+
+function seedMembersFromSnapshots(snapshots, ts) {
+  const out = { updated: ts, list: {}, occurrences: {} };
+  for (const snap of Object.values(snapshots || {})) {
+    if (!snap || !snap.date) continue;
+    for (const ev of snap.events || []) {
+      if (!ev) continue;
+      const people = rosterNames(ev.reg);
+      if (!people.length) continue;
+      const occ = {
+        date: snap.date,
+        time: snap.time,
+        name: ev.name || '',
+        number: ev.number || '',
+        durationMin: Number(ev.durationMin) > 0 ? Number(ev.durationMin) : DEFAULT_EVENT_MINUTES,
+        people,
+      };
+      const key = occurrenceKey(occ);
+      if (out.occurrences[key]) continue;
+      out.occurrences[key] = occ;
+      const ids = new Map();
+      for (const name of people) {
+        const person = snap.people && snap.people[name];
+        if (person && person.id) ids.set(name, person.id);
+      }
+      applyOccurrenceDelta(out.list, null, occ, ids, ts);
+    }
+  }
+  return out;
+}
+
+function updateMembers(prevMembers, occurrenceMap, occurrences, fetchedDates, todayStr, ts) {
+  const base = prevMembers && prevMembers.list && prevMembers.occurrences
+    ? prevMembers
+    : { updated: ts, list: {}, occurrences: {} };
+  const list = {};
+  for (const [name, m] of Object.entries(base.list || {})) {
+    list[name] = { ...m, days: m && m.days && typeof m.days === 'object' ? { ...m.days } : {} };
+  }
+  const prevOcc = base.occurrences || {};
+  const nextOcc = { ...prevOcc };
+  const currentKeys = new Set();
+
+  for (const occ of occurrences) {
+    const key = occurrenceKey(occ);
+    currentKeys.add(key);
+    const built = occurrenceMap.get(key);
+    if (!built) continue;
+    applyOccurrenceDelta(list, prevOcc[key] || null, built.occ, built.ids, ts);
+    nextOcc[key] = built.occ;
+  }
+
+  for (const [key, old] of Object.entries(prevOcc)) {
+    if (currentKeys.has(key)) continue;
+    const date = (old && old.date) || key.slice(0, 10);
+    if (!fetchedDates.has(date)) continue;
+    if (date >= todayStr) applyOccurrenceDelta(list, old, null, new Map(), ts);
+    delete nextOcc[key];
+  }
+  for (const [key, occ] of Object.entries(nextOcc)) {
+    if (occ && occ.date && occ.date < todayStr) delete nextOcc[key];
+  }
+  const currentYear = String(todayStr || '').slice(0, 4);
+  if (currentYear) {
+    for (const m of Object.values(list)) {
+      if (!m.days) continue;
+      for (const date of Object.keys(m.days)) {
+        if (date.slice(0, 4) < currentYear) delete m.days[date];
+      }
+    }
+  }
+  return { ...base, updated: ts, list, occurrences: nextOcc };
 }
 
 async function readWeek(startLocal) {
@@ -349,25 +591,66 @@ async function main() {
   });
 
   let events = [];
+  const fetchedDates = new Set();
   for (const ws of weekStarts) {
-    try { events = events.concat(await readWeek(ws)); } catch (e) { console.error(e.message); }
+    try {
+      events = events.concat(await readWeek(ws));
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(ws); d.setDate(d.getDate() + i);
+        fetchedDates.add(localDateKey(d));
+      }
+    } catch (e) { console.error(e.message); }
   }
 
+  const occurrences = parseEventOccurrences(events);
   const slots = buildSlots(events, now);
-  const targets = slots.flatMap((s) => s.events.map((e) => ({ slot: s, ev: e })));
-  const results = await pool(targets, CONFIG.concurrency, async ({ ev }) => {
-    if (!ev.signed && !ev.wait) return { reg: [], wait: [] };
+  const eventNumbers = [...new Set(occurrences.map((o) => o.number).filter(Boolean))];
+  const nameByNumber = new Map();
+  for (const occ of occurrences) {
+    if (occ.number && occ.name && !nameByNumber.has(occ.number)) nameByNumber.set(occ.number, occ.name);
+  }
+  const fetchedByNumber = await pool(eventNumbers, CONFIG.concurrency, async (number) => {
     try {
-      return await readParticipants(ev.number);
+      return { number, result: await readParticipants(number) };
     } catch (e) {
-      console.error(`Failed to read participants for event ${ev.number} (${ev.name}):`, e.message);
-      return null;
+      console.error(`Failed to read participants for event ${number} (${nameByNumber.get(number) || 'Unknown event'}):`, e.message);
+      return { number, result: null };
     }
   });
+  const resultsByNumber = new Map(fetchedByNumber.map(({ number, result }) => [number, result]));
+  const targets = slots.flatMap((s) => s.events.map((e) => ({ slot: s, ev: e })));
+  const results = targets.map(({ ev }) => (ev.number ? resultsByNumber.get(ev.number) || null : null));
+
+  const occurrenceMap = new Map();
+  for (const occ of occurrences) {
+    const key = occurrenceKey(occ);
+    if (occurrenceMap.has(key)) continue;
+    const result = occ.number ? resultsByNumber.get(occ.number) : null;
+    if (!result) continue;
+    const ids = new Map();
+    for (const entry of result.reg || []) {
+      if (entry && typeof entry === 'object' && entry.name && entry.id) ids.set(entry.name, String(entry.id));
+    }
+    occurrenceMap.set(key, {
+      ids,
+      occ: {
+        date: occ.date,
+        time: occ.time,
+        name: occ.name,
+        number: occ.number || '',
+        durationMin: Number(occ.durationMin) > 0 ? Number(occ.durationMin) : DEFAULT_EVENT_MINUTES,
+        people: rosterNames(result.reg),
+      },
+    });
+  }
 
   const ts = Date.now();
   const newLog = [];
   const snapshots = { ...state.snapshots };
+  const membersBase = state.members && state.members.list && state.members.occurrences
+    ? state.members
+    : seedMembersFromSnapshots(state.snapshots, ts);
+  let attendance = ensureAttendanceSeeded(state.attendance, state.snapshots, ts);
   const failedBySlot = new Map();
   targets.forEach((t, i) => {
     const entry = failedBySlot.get(t.slot.key) || { total: 0, failed: 0 };
@@ -429,6 +712,20 @@ async function main() {
   }
 
   state.snapshots = snapshots;
+  const processedSlotKeys = slots.filter((slot) => {
+    const f = failedBySlot.get(slot.key);
+    return !f || f.failed !== f.total;
+  }).map((slot) => slot.key);
+  state.attendance = updateAttendanceSlots(attendance, snapshots, processedSlotKeys, ts);
+  const nowSlotKey = `${nyParts.dateStr} ${nyParts.timeStr}`;
+  const activeSlotKeys = new Set(slots.map((s) => s.key));
+  for (const key of Object.keys(state.attendance.slots || {})) {
+    const date = key.slice(0, 10);
+    if (key > nowSlotKey && fetchedDates.has(date) && !activeSlotKeys.has(key)) {
+      delete state.attendance.slots[key];
+    }
+  }
+  state.members = updateMembers(membersBase, occurrenceMap, occurrences, fetchedDates, nyParts.dateStr, ts);
   state.log = newLog.reverse().concat(state.log || []).slice(0, CONFIG.maxLogEntries);
   state.lastRun = ts;
   state.initialized = true;
@@ -443,7 +740,9 @@ async function main() {
     body: JSON.stringify({ 
       updated: state.lastRun, 
       snapshots: state.snapshots, 
-      log: state.log.slice(0, CONFIG.upload.maxLog) 
+      log: state.log.slice(0, CONFIG.upload.maxLog),
+      attendance: state.attendance,
+      members: state.members
     })
   });
 
