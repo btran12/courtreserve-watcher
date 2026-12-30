@@ -321,6 +321,23 @@
         <span class="popular-week-cell"><small>Top day</small><b>${w.topDay ? `${esc(w.topDay.label)} · ${w.topDay.count}` : '—'}</b></span>
         <span class="popular-week-cell"><small>Top hour</small><b>${w.topHour ? `${esc(w.topHour.label)} · ${w.topHour.count}` : '—'}</b></span>
       </div>`).join('');
+    const activeRows = memberRows(data && data.members, {}, period, nowKey)
+      .filter((r) => r.sessions > 0)
+      .sort((a, b) => b.sessions - a.sessions || b.minutes - a.minutes || a.name.localeCompare(b.name))
+      .slice(0, 5);
+    const activeHtml = activeRows.length ? `<div class="popular-active">
+      <div class="popular-block-head">
+        <span class="popular-block-title">Most active players</span>
+        <span class="popular-note">By sessions · ${esc(pop.scopeLabel.toLowerCase())}</span>
+      </div>
+      <div class="popular-active-list">
+        ${activeRows.map((r, i) => `<div class="popular-active-row">
+          <span class="popular-rank">${i + 1}</span>
+          <span class="popular-active-name">${esc(r.name)}</span>
+          <span class="popular-active-stat"><b>${r.sessions}</b> sess · <b>${esc(hoursLabel(r.minutes))}</b></span>
+        </div>`).join('')}
+      </div>
+    </div>` : '';
     return `<section class="popular-card" aria-label="Most popular days and hours">
       <div class="popular-head">
         <div class="popular-title"><span class="material-symbols-outlined">insights</span>Most popular times</div>
@@ -346,6 +363,7 @@
             : '<p class="popular-empty">No tracked slot attendance yet.</p>'}
         </div>
       </div>
+      ${activeHtml}
       ${weekRows ? `<div class="popular-weeks">
         <div class="popular-block-head">
           <span class="popular-block-title">Week by week</span>

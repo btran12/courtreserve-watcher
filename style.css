@@ -1920,6 +1920,48 @@
   .popular-value { text-align: right; font-variant-numeric: tabular-nums; }
   .popular-note { margin: 6px 0 0; font-size: 0.64rem; color: var(--md-on-surface-variant); }
   .popular-empty { margin: 0; font-size: 0.72rem; color: var(--md-on-surface-variant); }
+  .popular-active {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid #eef1f6;
+  }
+  .popular-active-list { display: flex; flex-direction: column; gap: 4px; }
+  .popular-active-row {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: #f5f7fa;
+    font-size: 0.74rem;
+  }
+  .popular-rank {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #e3f2fd;
+    color: var(--md-primary-variant);
+    display: grid;
+    place-items: center;
+    font-size: 0.62rem;
+    font-weight: 700;
+  }
+  .popular-active-row:first-child .popular-rank { background: var(--md-primary); color: #fff; }
+  .popular-active-name {
+    font-weight: 600;
+    color: var(--md-on-surface);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .popular-active-stat {
+    color: var(--md-on-surface-variant);
+    font-size: 0.7rem;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .popular-active-stat b { color: var(--md-on-surface); }
   .popular-weeks {
     margin-top: 12px;
     padding-top: 10px;
